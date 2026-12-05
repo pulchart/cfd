@@ -99,7 +99,7 @@ Alternatively, you can use an SD-to-CF adapter with SD cards (see [images/sd-cf-
 
 Tested with CompactFlash cards (16MB, 4GB, 8GB, 16GB, 32GB, 64GB) and SD cards via SD-to-CF adapter (SanDisk, Samsung MicroSD).
 
-**Note:** Commodore introduced the Amiga PCMCIA port before the official PCMCIA standard was released. Your results may vary depending on your hardware combination. Your adapter **MUST** support old 16bit PC-CARD mode. 32bit CARDBUS-only adapters won't work (with old strip with small bumps next to the connector).
+**Note:** Commodore introduced the Amiga PCMCIA port before the official PCMCIA standard was released. Your results may vary depending on your hardware combination. Your adapter **MUST** support old 16bit PC-CARD mode. 32bit CARDBUS-only adapters won't work (with gold strip with small bumps next to the connector).
 
 In conjunction with fat95 v3.09+, cfd can use CF card's built-in erase function if available.
 
