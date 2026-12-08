@@ -21,7 +21,7 @@ defaults:
 jobs:
   # TOOLCHAIN_IMAGE from the Makefile, pinned to its current digest for every job
   image:
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-latest
     outputs:
       ref: ${{ steps.resolve.outputs.ref }}
       suffix: ${{ steps.suffix.outputs.suffix }}
@@ -71,7 +71,7 @@ jobs:
 
   lint:
     needs: image
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-latest
     container: ${{ needs.image.outputs.ref }}
     steps:
       - uses: actions/checkout@v7
@@ -84,7 +84,7 @@ jobs:
 
   build:
     needs: image
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-latest
     env:
       CI_SUFFIX: ${{ needs.image.outputs.suffix }}
     container: ${{ needs.image.outputs.ref }}
@@ -123,7 +123,7 @@ jobs:
 
   test:
     needs: image
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-latest
     env:
       CI_SUFFIX: ${{ needs.image.outputs.suffix }}
     container: ${{ needs.image.outputs.ref }}
@@ -159,7 +159,7 @@ jobs:
   # FS-UAE integration suite in the amiga-fsuae image of each OS (IT_IMAGE_* in the Makefile)
   integration:
     needs: [image, build]
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-latest
     container: ${{ matrix.image }}
     timeout-minutes: 45
     strategy:
@@ -218,7 +218,7 @@ jobs:
   # the release archive from the build job's output, checked against it
   package:
     needs: [image, lint, build, test]
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-latest
     env:
       CI_SUFFIX: ${{ needs.image.outputs.suffix }}
     container: ${{ needs.image.outputs.ref }}
