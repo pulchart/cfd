@@ -7,9 +7,23 @@ Generated from the docstrings and `integration/scenarios.yaml` by `tests/list_te
 | script | status | what it checks |
 |---|---|---|
 | `ata_contracts.py` | gated | ATA I/O dispatch, config bounds, geometry and media notifications. |
+| `ata_equivalence.py` | - | Compare ATA dispatch with ATAPI compiled out/in, using the same source. |
+| `atapi.py` | - | Execute assembled profile code with independent CIS/PIO/state fixtures. |
+| `atapi_attention.py` | - | Guard reset retries and pending medium changes through real packet decoding. |
+| `atapi_cis.py` | - | the CIS walk must read the configuration base from wherever the tuples happen to sit, and must refuse anything it cannot parse rather than guess. Offsets come from the assembler's symbol listing. Run: python3 tests/atapi_cis.py |
+| `atapi_config_loader.py` | - | which cfd.prefs the worker actually reads, with the real loader. |
+| `atapi_match.py` | - | the matcher has three answers. Wiring we drive with the setting off is released untouched so another driver can own the card; wiring we do not drive is left to the ATA gate; and the name on the card gates nothing at all. Field offsets come from the assembler's own symbol listing. Run: python3 tests/atapi_match.py |
+| `atapi_ownership.py` | - | OwnCard's answer only means something when DELAYOWNERSHIP is off, and a card we do not own must not be touched. Drives the real reprobe against a card.resource that grants, refuses, and hands back a foreign owner. Run: python3 tests/atapi_ownership.py |
+| `atapi_parity.py` | - | pcmciacheck tells the user what the driver would decide, so the two must agree on every card. The driver's matcher runs under emulation and pcmciacheck's analyser is compiled for the host from the same source file; they share no code, so a disagreement here is a real finding. Run: python3 tests/atapi_parity.py |
+| `atapi_policy.py` | - | the worker publishes one byte of policy and the unit task acts on it. A byte cannot be read half written, so the question left is whether a setting that changed and changed back still tears a mounted medium down. It must not. Run: python3 tests/atapi_policy.py |
+| `atapi_rom.py` | - | ATAPI device builds remain a single CODE hunk on both CPUs/flavors. |
+| `atapi_toggle.py` | - | one setting decides whether ATAPI runs at all, and anything the parser cannot read exactly leaves it off. Field offsets come from the assembler's own symbol listing, so a moved field fails loudly here. Run: python3 tests/atapi_toggle.py |
+| `block_io.py` | - | Block I/O: real assembled code, mocked ATAPI transport. |
 | `config_loader.py` | gated | The cfd.prefs loader: which source wins, empty sources and truncated input. |
+| `media_change.py` | - | a filesystem that cannot be interrupted about a disc has only TD_CHANGENUM to notice one. The counter must move exactly when the driver notifies, and TD_CHANGESTATE must keep saying whether a disc is there. Run: python3 tests/media_change.py |
 | `mountcfg.py` | gated | cfd.prefs keys to the MountCfg, override rows and UNMOUNT list. |
 | `rom_hunks.py` | gated | Device, automount and bundled ptable modules assemble to one CODE hunk. |
+| `startup_ownership.py` | - | what authorises the driver to touch a card at startup. |
 
 ### Integration scenarios
 
