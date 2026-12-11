@@ -1799,7 +1799,7 @@ static void HexDumpTuple(int data_off, UBYTE link)
  * real finding instead of the same code agreeing with itself.
  */
 #define ATAPI_CISMAX   512
-#define ATAPI_BUS_NS   720      /* _opt_wiring in src/cfd_atapi_wiring.i */
+#define ATAPI_BUS_NS   720      /* _atapi_wiring in src/cfd_atapi_wiring.i */
 #define ATAPI_MAXENT   8        /* entries reported; cards offer two or three */
 #define ATAPI_MAXRANGE 16       /* TPCE_IO describes at most 16 ranges */
 

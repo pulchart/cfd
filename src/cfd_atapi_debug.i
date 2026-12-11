@@ -1,45 +1,45 @@
 ; Normal DEBUG reports acceptance or a failed identify stage.
 ; ATAPI_TRACE adds read-only bus diagnostics. All wrappers preserve registers.
-_OptReportProbe:
+_AtapiReportProbe:
 	ifd	DEBUG
 	movem.l	d0-d1/a0-a1/a6,-(sp)
 ;-- what the CIS said, so one log from an unknown adapter is enough to tell
 ;   whether we could drive it
-	DBGMSG	_opt_dbg_probe
-	move.w	CFU_OptCfgBase(a3),d0
+	DBGMSG	_atapi_dbg_probe
+	move.w	CFU_AtapiCfgBase(a3),d0
 	bsr	_DebugHexWord
 	DBGCHR	' '
-	move.w	CFU_OptIoBase(a3),d0
+	move.w	CFU_AtapiIoBase(a3),d0
 	bsr	_DebugHexWord
 	DBGCHR	' '
-	move.w	CFU_OptCtlBase(a3),d0
+	move.w	CFU_AtapiCtlBase(a3),d0
 	bsr	_DebugHexWord
-	DBGMSG	_opt_dbg_index
+	DBGMSG	_atapi_dbg_index
 	moveq.l	#0,d0
-	move.b	CFU_OptCfgIndex(a3),d0
+	move.b	CFU_AtapiCfgIndex(a3),d0
 	bsr	_DebugDecimal32
 	bsr	_DebugNewline
 	movem.l	(sp)+,d0-d1/a0-a1/a6
 	endc
 	rts
-_OptReportReady:
+_AtapiReportReady:
 	ifd	DEBUG
 	movem.l	d0-d1/a0-a1/a6,-(sp)
-	DBGMSG	_opt_dbg_ready
+	DBGMSG	_atapi_dbg_ready
 	move.l	CFU_DriveSize(a3),d0
 	bsr	_DebugDecimal32
 	bsr	_DebugNewline
 	movem.l	(sp)+,d0-d1/a0-a1/a6
 	endc
 	rts
-_OptReportFailure:
+_AtapiReportFailure:
 	ifd	DEBUG
 	movem.l	d0-d1/a0-a1/a6,-(sp)
-	DBGMSG	_opt_dbg_fail
+	DBGMSG	_atapi_dbg_fail
 	moveq	#0,d0
-	move.b	CFU_OptStage(a3),d0
+	move.b	CFU_AtapiStage(a3),d0
 	bsr	_DebugDecimal32
-	DBGMSG	_opt_dbg_status
+	DBGMSG	_atapi_dbg_status
 	move.b	CFU_IDEStatus(a3),d0
 	bsr	_DebugHexByte
 	bsr	_DebugNewline
@@ -48,40 +48,40 @@ _OptReportFailure:
 	rts
 ; The only way to be refused now is to be a drive we could drive with the
 ; setting off, so say that and nothing else.
-_OptReportRefused:
+_AtapiReportRefused:
 	ifd	DEBUG
 	movem.l	d0-d1/a0-a1/a6,-(sp)
-	DBGMSG	_opt_dbg_refused
+	DBGMSG	_atapi_dbg_refused
 	movem.l	(sp)+,d0-d1/a0-a1/a6
 	endc
 	rts
 ; d2 = block the chunk started at, d4 = its sectors. Where a read gave up, and
 ; whether the drive complained or the transport did.
-_OptReportReadFail:
+_AtapiReportReadFail:
 	ifd	DEBUG
 	movem.l	d0-d1/a0-a1/a6,-(sp)
-	DBGMSG	_opt_dbg_readfail
+	DBGMSG	_atapi_dbg_readfail
 	move.l	d2,d0
 	bsr	_DebugDecimal32
 	DBGCHR	'+'
 	move.l	d4,d0
 	bsr	_DebugDecimal32
-	DBGMSG	_opt_dbg_key
+	DBGMSG	_atapi_dbg_key
 	move.b	CFU_IDESense(a3),d0
 	bsr	_DebugHexByte
 	DBGCHR	'/'
 	move.b	CFU_IDEAsc(a3),d0
 	bsr	_DebugHexByte
-	DBGMSG	_opt_dbg_status
+	DBGMSG	_atapi_dbg_status
 	move.b	CFU_IDEStatus(a3),d0
 	bsr	_DebugHexByte
-	DBGMSG	_opt_dbg_got
+	DBGMSG	_atapi_dbg_got
 	move.l	CFU_SCSIStruct+SCSI_Actual(a3),d0
 	bsr	_DebugDecimal32
 	DBGCHR	'/'
 	move.l	CFU_SCSIStruct+SCSI_Length(a3),d0
 	bsr	_DebugDecimal32
-	DBGMSG	_opt_dbg_err
+	DBGMSG	_atapi_dbg_err
 	moveq.l	#0,d0
 	move.b	CFU_IOErr(a3),d0
 	bsr	_DebugDecimal32
@@ -90,10 +90,10 @@ _OptReportReadFail:
 	endc
 	rts
 	ifd	ATAPI_TRACE
-_OptDumpAttr:
+_AtapiDumpAttr:
 	ifd	DEBUG
 	DBG_ENTRY _oda_out,d0-d2/a0-a2/a6
-	DBGMSG	_opt_dbg_attr
+	DBGMSG	_atapi_dbg_attr
 	move.l	CFU_AttrPtr(a3),d0
 	bsr	_DebugHex
 	move.l	CFU_AttrPtr(a3),a2
@@ -109,14 +109,14 @@ _oda_byte:
 _oda_out:
 	endc
 	rts
-_OptDumpRegs:
+_AtapiDumpRegs:
 	ifd	DEBUG
 	DBG_ENTRY _odr_out,d0-d2/a0-a2/a6
 	move.l	CFU_IDEAddr(a3),a2
 	addq.l	#2,a2			;skip the data FIFO
 	moveq	#2,d2
 _odr_pair:
-	DBGMSG	_opt_dbg_regs
+	DBGMSG	_atapi_dbg_regs
 	move.l	a2,d0
 	bsr	_DebugHex
 	DBGCHR	' '
@@ -139,30 +139,30 @@ _odr_out:
 	rts
 	endc
 	ifd	DEBUG
-_opt_dbg_probe:
+_atapi_dbg_probe:
 	dc.b	"[CFD] ATAPI cor/io/ctl ",0
-_opt_dbg_index:
+_atapi_dbg_index:
 	dc.b	" index ",0
-_opt_dbg_ready:
+_atapi_dbg_ready:
 	dc.b	"[CFD] CD/DVD blocks (2048): ",0
-_opt_dbg_fail:
+_atapi_dbg_fail:
 	dc.b	"[CFD] ATAPI rejected, stage ",0
-_opt_dbg_status:
+_atapi_dbg_status:
 	dc.b	" status=",0
-_opt_dbg_refused:
+_atapi_dbg_refused:
 	dc.b	"[CFD] ATAPI drive in the slot, the setting is off: card released",LF,0
-_opt_dbg_readfail:
+_atapi_dbg_readfail:
 	dc.b	"[CFD] read gave up at ",0
-_opt_dbg_key:
+_atapi_dbg_key:
 	dc.b	" sense ",0
-_opt_dbg_got:
+_atapi_dbg_got:
 	dc.b	" got ",0
-_opt_dbg_err:
+_atapi_dbg_err:
 	dc.b	" err ",0
 	ifd	ATAPI_TRACE
-_opt_dbg_attr:
+_atapi_dbg_attr:
 	dc.b	"[CFD] ATAPI attr: ",0
-_opt_dbg_regs:
+_atapi_dbg_regs:
 	dc.b	"[CFD] ATAPI address byte/lane/word: ",0
 	endc
 	even

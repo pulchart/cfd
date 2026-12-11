@@ -65,7 +65,7 @@ def read_case(
     calls = []
     try:
         h.mem.w32(UNIT + eq["CFU_BlockSize"], 2048)
-        h.mem.w8(UNIT + eq["CFU_OptChanged"], pending)
+        h.mem.w8(UNIT + eq["CFU_AtapiChanged"], pending)
         h.mem.w_block(BUF, b"\xcc" * 2048)
 
         def raw():
@@ -74,7 +74,7 @@ def read_case(
             if len(calls) == 1 or repeat:
                 h.mem.w8(request + 21, 2)
                 h.mem.w8(UNIT + eq["CFU_IDESense"], 6)
-                h.mem.w8(UNIT + eq["CFU_OptChanged"], 1)
+                h.mem.w8(UNIT + eq["CFU_AtapiChanged"], 1)
                 h.ret(45)
             else:
                 count = h.mem.r32(request + 4)
@@ -85,18 +85,18 @@ def read_case(
         def sense():
             data = bytearray(18)
             data[0], data[2], data[7], data[12] = response, 6, additional, asc
-            h.mem.w_block(UNIT + eq["CFU_OptData"], bytes(data))
-            h.mem.w32(UNIT + eq["CFU_OptReq"] + 8, actual)
+            h.mem.w_block(UNIT + eq["CFU_AtapiData"], bytes(data))
+            h.mem.w32(UNIT + eq["CFU_AtapiReq"] + 8, actual)
             h.ret(sense_error)
 
-        h.trap("_OptRaw", raw)
-        h.trap("_OptInternal", sense)
+        h.trap("_AtapiRaw", raw)
+        h.trap("_AtapiInternal", sense)
         blocks = h.call("_ReadBlocks", {0: 100, 1: 1, 9: BUF})
         return (
             len(calls),
             blocks,
             h.mem.r8(UNIT + eq["CFU_IOErr"]),
-            h.mem.r8(UNIT + eq["CFU_OptChanged"]),
+            h.mem.r8(UNIT + eq["CFU_AtapiChanged"]),
             h.mem.r8(BUF),
         )
     finally:
@@ -109,8 +109,8 @@ def refresh_case(image, eq, cpu, response, actual=18, key=6, pending=0):
     calls = []
     try:
         h.mem.w32(UNIT + eq["CFU_DriveSize"], 100)
-        h.mem.w8(UNIT + eq["CFU_OptChanged"], pending)
-        h.mem.w_block(UNIT + eq["CFU_OptData"], b"\x06" * 36)
+        h.mem.w8(UNIT + eq["CFU_AtapiChanged"], pending)
+        h.mem.w_block(UNIT + eq["CFU_AtapiData"], b"\x06" * 36)
 
         def raw():
             req = h.cpu.r_reg(13)
@@ -135,9 +135,9 @@ def refresh_case(image, eq, cpu, response, actual=18, key=6, pending=0):
             else:
                 raise AssertionError(opcode)
 
-        h.trap("_OptRaw", raw)
-        capacity = h.call("_OptRefresh")
-        return capacity, h.mem.r8(UNIT + eq["CFU_OptChanged"]), calls
+        h.trap("_AtapiRaw", raw)
+        capacity = h.call("_AtapiRefresh")
+        return capacity, h.mem.r8(UNIT + eq["CFU_AtapiChanged"]), calls
     finally:
         h.close()
 

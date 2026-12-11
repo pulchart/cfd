@@ -57,14 +57,14 @@ class Harness:
         self.mem.w32(UNIT + E["CFU_IOPtr"], PORT - 0x170)
         self.mem.w16(UNIT + E["CFU_PLength"], 12)
         self.mem.w8(UNIT + E["CFU_Optical"], 1)
-        self.mem.w32(UNIT + E["CFU_OptWiring"], self.syms["_opt_wiring"])
-        self.mem.w32(UNIT + E["CFU_OptControl"], PORT - 0x170 + 0x376)
-        self.mem.w8(UNIT + E["CFU_OptOddLane"], 1)  # 16-bit-only card
+        self.mem.w32(UNIT + E["CFU_AtapiWiring"], self.syms["_atapi_wiring"])
+        self.mem.w32(UNIT + E["CFU_AtapiControl"], PORT - 0x170 + 0x376)
+        self.mem.w8(UNIT + E["CFU_AtapiOddLane"], 1)  # 16-bit-only card
         # what the walk would have read out of the CIS: COR, taskfile, control, index
-        self.mem.w16(UNIT + E["CFU_OptCfgBase"], 0x100)
-        self.mem.w16(UNIT + E["CFU_OptIoBase"], 0x170)
-        self.mem.w16(UNIT + E["CFU_OptCtlBase"], 0x376)
-        self.mem.w8(UNIT + E["CFU_OptCfgIndex"], 1)
+        self.mem.w16(UNIT + E["CFU_AtapiCfgBase"], 0x100)
+        self.mem.w16(UNIT + E["CFU_AtapiIoBase"], 0x170)
+        self.mem.w16(UNIT + E["CFU_AtapiCtlBase"], 0x376)
+        self.mem.w8(UNIT + E["CFU_AtapiCfgIndex"], 1)
         self.mem.w8(0xDA8000, 64)
         for lvo in (132, 138):  # Forbid / Permit
             t = self.m.get_traps().alloc(lambda op, pc: None)
@@ -73,7 +73,7 @@ class Harness:
 
     def atapi(self, on=1):
         self.mem.w8(DEV + E["CFD_AtapiOn"], on)
-        self.mem.w8(UNIT + E["CFU_OptOnSeen"], 0xFF)
+        self.mem.w8(UNIT + E["CFU_AtapiOnSeen"], 0xFF)
 
     def trap(self, addr, fn):
         if isinstance(addr, str):
@@ -133,7 +133,7 @@ def cis_tests(image, cpu):
                 cis[pos] ^= mask
             for i, b in enumerate(cis):
                 h.mem.w8(ATTR + 2 * i, b)
-            got = h.call("_OptMatchCIS")
+            got = h.call("_AtapiMatchCIS")
             if got >= 0x80000000:
                 got -= 0x100000000
             assert got == want, (flips, got, want)
@@ -145,7 +145,7 @@ def cis_tests(image, cpu):
         h.atapi(0)
         for i, b in enumerate(CIS):
             h.mem.w8(ATTR + 2 * i, b)
-        got = h.call("_OptMatchCIS")
+        got = h.call("_AtapiMatchCIS")
         if got >= 0x80000000:
             got -= 0x100000000
         assert got == -1, "switched off must release, not probe as ATA"
@@ -175,7 +175,7 @@ def prefs_tests(image, cpu):
                 frame = 0x70000
                 h.mem.w_block(frame, ("ATAPI " + value).encode() + b"\0")
                 h.mem.w8(frame + E["CFG_Trunc"], trunc)
-                h.call("_OptParsePrefs", {13: frame})
+                h.call("_AtapiParsePrefs", {13: frame})
                 assert bool(h.mem.r8(frame + E["CFG_AtapiOn"])) == bool(want if not trunc else 0), (
                     value
                 )
@@ -190,9 +190,9 @@ def register_tests(image, cpu):
     try:
         for reg in range(8):
             addr = PORT + (reg & ~1) + (0x10000 if reg & 1 else 0)
-            h.call("_OptWriteReg", {0: reg, 1: 0x80 + reg})
+            h.call("_AtapiWriteReg", {0: reg, 1: 0x80 + reg})
             assert h.mem.r8(addr) == 0x80 + reg
-            assert h.call("_OptReadReg", {0: reg}) == 0x80 + reg
+            assert h.call("_AtapiReadReg", {0: reg}) == 0x80 + reg
     finally:
         h.close()
     return 16
@@ -226,8 +226,8 @@ def packet_test(image, cpu, phases, length, read=True, cdb_len=10, bad=None, ali
                 0xFFFF,
             ),
         )
-        h.trap("_OptDeadline", lambda: h.ret())
-        h.trap("_OptTimerStop", lambda: h.ret())
+        h.trap("_AtapiDeadline", lambda: h.ret())
+        h.trap("_AtapiTimerStop", lambda: h.ret())
         h.trap(0x81000 - 24, lambda: h.ret(1))
         h.trap(0x81000 - 30, lambda: h.ret())
 
@@ -268,9 +268,9 @@ def packet_test(image, cpu, phases, length, read=True, cdb_len=10, bad=None, ali
                 raise AssertionError(reg)
             h.ret(val)
 
-        h.trap("_OptWait", wait)
-        h.trap("_OptReadReg", readreg)
-        h.trap("_OptWriteReg", lambda: writes.append((h.cpu.r_reg(0), h.cpu.r_reg(1) & 255)))
+        h.trap("_AtapiWait", wait)
+        h.trap("_AtapiReadReg", readreg)
+        h.trap("_AtapiWriteReg", lambda: writes.append((h.cpu.r_reg(0), h.cpu.r_reg(1) & 255)))
         if bad == "nullcdb":
             h.mem.w32(REQ + 12, 0)
         if bad == "nullbuf":
@@ -280,7 +280,7 @@ def packet_test(image, cpu, phases, length, read=True, cdb_len=10, bad=None, ali
         if bad == "overflow":
             h.mem.w32(REQ, 0xFFFFFFF0)
         try:
-            result = h.call("_OptPacket", {8: REQ})
+            result = h.call("_AtapiPacket", {8: REQ})
         except AssertionError:
             print(
                 "packet failed",
@@ -336,14 +336,14 @@ def poll_test(image, cpu, old, new, changed, ready):
     events = []
     try:
         h.mem.w32(UNIT + E["CFU_DriveSize"], old)
-        h.mem.w8(UNIT + E["CFU_OptChanged"], changed)
+        h.mem.w8(UNIT + E["CFU_AtapiChanged"], changed)
         h.trap(0x80000 - 468, lambda: h.ret(ready))  # CheckIO
-        h.trap("_OptTimerStop", lambda: h.ret())
-        h.trap("_OptRefresh", lambda: h.ret(new))
-        h.trap("_OptPollTimer", lambda: events.append("timer"))
+        h.trap("_AtapiTimerStop", lambda: h.ret())
+        h.trap("_AtapiRefresh", lambda: h.ret(new))
+        h.trap("_AtapiPollTimer", lambda: events.append("timer"))
         h.trap("NotifyClients", lambda: events.append("notify"))
         h.trap("_MountAgentSignal", lambda: events.append("mount"))
-        h.call("_OptPoll")
+        h.call("_AtapiPoll")
         want = (
             [] if not ready else (["notify", "mount"] if old != new or changed else []) + ["timer"]
         )
@@ -359,32 +359,32 @@ def identify_test(image, cpu, word, inqtype=5, removable=True, actual=36, capaci
     calls = []
     states = iter((0, 8, 0))
     try:
-        h.trap("_OptTimerStop", lambda: h.ret())
-        h.trap("_OptIdentDeadline", lambda: h.ret())
-        h.trap("_OptPollTimer", lambda: h.ret())
+        h.trap("_AtapiTimerStop", lambda: h.ret())
+        h.trap("_AtapiIdentDeadline", lambda: h.ret())
+        h.trap("_AtapiPollTimer", lambda: h.ret())
         h.trap("Wait40", lambda: h.ret())
         h.trap("ConfigureHBA", lambda: h.ret())
         h.trap(0x81000 - 84, lambda: h.ret())
         h.trap(0x81000 - 24, lambda: h.ret(1))
         h.trap(0x81000 - 30, lambda: h.ret())
-        h.trap("_OptWriteReg", lambda: writes.append((h.cpu.r_reg(0), h.cpu.r_reg(1) & 255)))
+        h.trap("_AtapiWriteReg", lambda: writes.append((h.cpu.r_reg(0), h.cpu.r_reg(1) & 255)))
 
         def wait():
             val = next(states)
             h.mem.w16(PORT, ((word & 255) << 8) | (word >> 8))
             h.ret(val)
 
-        h.trap("_OptWait", wait)
+        h.trap("_AtapiWait", wait)
 
         def internal():
             calls.append(h.cpu.r_reg(0))
-            h.mem.w8(UNIT + E["CFU_OptData"], inqtype)
-            h.mem.w8(UNIT + E["CFU_OptData"] + 1, 128 if removable else 0)
-            h.mem.w32(UNIT + E["CFU_OptReq"] + 8, actual)
+            h.mem.w8(UNIT + E["CFU_AtapiData"], inqtype)
+            h.mem.w8(UNIT + E["CFU_AtapiData"] + 1, 128 if removable else 0)
+            h.mem.w32(UNIT + E["CFU_AtapiReq"] + 8, actual)
             h.ret()
 
-        h.trap("_OptInternal", internal)
-        h.trap("_OptRefresh", lambda: h.ret(capacity))
+        h.trap("_AtapiInternal", internal)
+        h.trap("_AtapiRefresh", lambda: h.ret(capacity))
         ok = (
             (word & 0xDF00) == 0x8500
             and (word & 3) < 2
@@ -392,7 +392,7 @@ def identify_test(image, cpu, word, inqtype=5, removable=True, actual=36, capaci
             and removable
             and actual == 36
         )
-        assert h.call("_OptIdentify") == int(ok), (word, inqtype, actual)
+        assert h.call("_AtapiIdentify") == int(ok), (word, inqtype, actual)
         assert h.mem.r16(UNIT + E["CFU_PLength"]) == (12 + 4 * (word & 1) if ok else 0)
         assert h.mem.r32(UNIT + E["CFU_DriveSize"]) == (capacity if ok else 0)
         assert h.mem.r8(ATTR + 0x100) == 0x41
@@ -421,13 +421,13 @@ def sense_test(image, cpu, auto, key, actual, limit, response=0x70):
 
         def internal():
             calls.append(3)
-            h.mem.w_block(UNIT + E["CFU_OptData"], bytes([response, 0, key]) + bytes(15))
-            h.mem.w32(UNIT + E["CFU_OptReq"] + 8, actual)
+            h.mem.w_block(UNIT + E["CFU_AtapiData"], bytes([response, 0, key]) + bytes(15))
+            h.mem.w32(UNIT + E["CFU_AtapiReq"] + 8, actual)
             h.ret()
 
-        h.trap("_OptRaw", raw)
-        h.trap("_OptInternal", internal)
-        assert h.call("_OptPacket", {8: REQ}) == 45
+        h.trap("_AtapiRaw", raw)
+        h.trap("_AtapiInternal", internal)
+        assert h.call("_AtapiPacket", {8: REQ}) == 45
         copied = min(actual, limit) if auto else 0
         assert h.mem.r16(REQ + 28) == copied, (auto, key, actual, limit, h.mem.r16(REQ + 28))
         assert (
@@ -451,8 +451,8 @@ def deadline_test(image, cpu, busy, removed=False):
             h.ret(1 if len(checks) > 4 else 0)
 
         h.trap(0x80000 - 468, check)
-        h.trap("_OptReadReg", lambda: h.ret(0x80 if busy else 0x40))
-        assert h.call("_OptWait") == (0xFFFFFFFF if busy or removed else 0x40)
+        h.trap("_AtapiReadReg", lambda: h.ret(0x80 if busy else 0x40))
+        assert h.call("_AtapiWait") == (0xFFFFFFFF if busy or removed else 0x40)
         assert len(checks) == (0 if removed else (5 if busy else 1))
     finally:
         h.close()
@@ -472,7 +472,7 @@ def policy_tests(image, cpu):
                 h.mem.w8(DEV + E["CFD_AtapiOn"], live)
                 h.mem.w8(frame + E["CFG_AtapiOn"], new)
                 h.trap(0x80000 - 324, lambda signals=signals: signals.append(1))
-                h.call("_OptApplyPrefs", {13: frame})
+                h.call("_AtapiApplyPrefs", {13: frame})
                 changed = live != new
                 assert h.mem.r8(DEV + E["CFD_DosHook"]) == hook, "the DosHook byte was overwritten"
                 assert h.mem.r8(DEV + E["CFD_AtapiOn"]) == new
@@ -570,7 +570,7 @@ def absent_policy_tests(image, cpu):
         calls = []
         try:
             h.mem.w8(UNIT + E["CFU_Optical"], optical)
-            h.mem.w32(UNIT + E["CFU_OptWiring"], h.syms["_opt_wiring"] if profile else 0)
+            h.mem.w32(UNIT + E["CFU_AtapiWiring"], h.syms["_atapi_wiring"] if profile else 0)
             h.mem.w8(0xDA8000, 64 if present else 0)
             h.trap(0x85000 - 60, lambda calls=calls: calls.append("absent"))
             h.trap("_mw_close", lambda h=h: h.ret())
@@ -678,16 +678,16 @@ def config_integration_tests(image, cpu):
 
 def unbound_register_tests(image, cpu):
     n = 0
-    for missing in (E["CFU_OptWiring"], E["CFU_IDEAddr"]):
+    for missing in (E["CFU_AtapiWiring"], E["CFU_IDEAddr"]):
         h = Harness(image, cpu)
         try:
             h.mem.w32(UNIT + missing, 0)
             for reg in range(8):
                 addr = PORT + (reg & ~1) + (0x10000 if reg & 1 else 0)
                 h.mem.w8(addr, 0xCC)
-                h.call("_OptWriteReg", {0: reg, 1: 0x55})
+                h.call("_AtapiWriteReg", {0: reg, 1: 0x55})
                 assert h.mem.r8(addr) == 0xCC
-                assert h.call("_OptReadReg", {0: reg}) == 0xFFFFFFFF
+                assert h.call("_AtapiReadReg", {0: reg}) == 0xFFFFFFFF
                 n += 1
         finally:
             h.close()
@@ -708,8 +708,8 @@ def late_phase_test(image, cpu, late, deliver, length=2048, resume=0):
                 ">LLLLHHBBLHH", BUF, length, 0xFFFFFFFF, CDB, 10, 0xFFFF, 1, 0xFF, 0, 0, 0xFFFF
             ),
         )
-        h.trap("_OptDeadline", lambda: h.ret())
-        h.trap("_OptTimerStop", lambda: h.ret())
+        h.trap("_AtapiDeadline", lambda: h.ret())
+        h.trap("_AtapiTimerStop", lambda: h.ret())
         h.trap(0x81000 - 24, lambda: h.ret(1))
         h.trap(0x81000 - 30, lambda: h.ret())
         # resume: the drive sends that many bytes, lags as if done, then the rest
@@ -745,10 +745,10 @@ def late_phase_test(image, cpu, late, deliver, length=2048, resume=0):
                 val = 0x60
             h.ret(val)
 
-        h.trap("_OptWait", wait)
-        h.trap("_OptReadReg", readreg)
-        h.trap("_OptWriteReg", lambda: None)
-        assert h.call("_OptPacket", {8: REQ}) == 0, (late, deliver)
+        h.trap("_AtapiWait", wait)
+        h.trap("_AtapiReadReg", readreg)
+        h.trap("_AtapiWriteReg", lambda: None)
+        assert h.call("_AtapiPacket", {8: REQ}) == 0, (late, deliver)
         want = length if deliver else 0
         assert h.mem.r32(REQ + 8) == want, (late, deliver, h.mem.r32(REQ + 8))
         if deliver:

@@ -31,11 +31,11 @@ EQ = (
     "CFD_ExecBase",
     "CFD_CardBase",
     "CFD_AtapiOn",
-    "CFU_OptOnSeen",
-    "CFU_OptJudged",
-    "CFU_OptRefused",
+    "CFU_AtapiOnSeen",
+    "CFU_AtapiJudged",
+    "CFU_AtapiRefused",
     "CFU_Optical",
-    "CFU_OptCfgBase",
+    "CFU_AtapiCfgBase",
     "CFU_AttrPtr",
     "CFU_OpenFlags",
     "CFU_EventFlags",
@@ -190,13 +190,13 @@ class Rig:
         self.stub("Wait40", lambda: r.note("Wait40"))
         for name in ("_MountAgentSignal", "ConfigureHBA", "NotifyClients"):
             self.stub(name)
-        self.stub("_OptIdentify", lambda: (r.note("IDENTIFY PACKET"), r.d0(0)))
+        self.stub("_AtapiIdentify", lambda: (r.note("IDENTIFY PACKET"), r.d0(0)))
         for name in (
             "_t_cis_gate_end",
             "_t_identify_failed",
             "_t_iok",
             "_t_check",
-            "_OptReportRefused",
+            "_AtapiReportRefused",
         ):
             self.mark(name)
 
@@ -242,11 +242,11 @@ class Rig:
         for i, b in enumerate(cis):
             self.mem.w8(ATTR + 2 * i, b)
         self.mem.w8(DEV + self.eq["CFD_AtapiOn"], on)
-        self.mem.w8(UNIT + self.eq["CFU_OptOnSeen"], on)
+        self.mem.w8(UNIT + self.eq["CFU_AtapiOnSeen"], on)
         self.go("_t_identify")
         t = self.trace
         waits = t[t.index("5V") :].count("Wait40") if "5V" in t else -1
-        self.go("_OptConfig", a0=CFG)
+        self.go("_AtapiConfig", a0=CFG)
         b15 = self.mem.r8(CFG + 3)
         return [x for x in t if x not in ("Wait40", "5V") and not isinstance(x, tuple)], waits, b15
 
@@ -323,7 +323,7 @@ CASES = [
     ("TS16G off", TS16G, 0, ["_t_cis_gate_end"], 0),
     ("TS16G on", TS16G, 1, ["_t_cis_gate_end"], 0),
     ("I2 raw on", I2, 1, ["IDENTIFY PACKET", "_t_identify_failed"], 1),
-    ("I2 raw off", I2, 0, ["_OptReportRefused", "ReleaseCard", "_t_check"], 1),
+    ("I2 raw off", I2, 0, ["_AtapiReportRefused", "ReleaseCard", "_t_check"], 1),
     ("FUNCID only on", FUNCID_ONLY, 1, ["IDENTIFY PACKET", "_t_identify_failed"], 1),
     ("FUNCE only on", FUNCE_ONLY, 1, ["_t_cis_gate_end"], 0),
     ("LAN on", LAN, 1, ["ReleaseCard", "_t_check"], 2),
@@ -384,7 +384,7 @@ with tempfile.TemporaryDirectory() as t:
         tr, _, b15 = r.insert(TS16G, 0)
         check("I2 then TS16G: route", tr == ["_t_cis_gate_end"], str(tr))
         check("I2 then TS16G: byte 15", b15 == 0, str(b15))
-        check("I2 then TS16G: judged cleared", r.mem.r8(UNIT + eq["CFU_OptJudged"]) == 0)
+        check("I2 then TS16G: judged cleared", r.mem.r8(UNIT + eq["CFU_AtapiJudged"]) == 0)
         # a FUNCE that becomes readable only after several reads keeps the
         # card on the ATA path: the gate retries, PACKET is never sent
         tr, _, b15 = r.insert(TS16G, 1, late={0x22: 4})
@@ -397,7 +397,7 @@ with tempfile.TemporaryDirectory() as t:
         # wiring check through the FUNCE give-up, not through FUNCID
         for on, route in (
             (1, ["IDENTIFY PACKET", "_t_identify_failed"]),
-            (0, ["_OptReportRefused", "ReleaseCard", "_t_check"]),
+            (0, ["_AtapiReportRefused", "ReleaseCard", "_t_check"]),
         ):
             tr, waits, b15 = r.insert(I2, on, devtype=0x0D)
             reads = r.trace.count(("CopyTuple", 0x22))
@@ -411,19 +411,21 @@ with tempfile.TemporaryDirectory() as t:
         r.go("_t_disown")
         tr, _, b15 = r.insert(TS16G, 0)
         check("I2, removal, TS16G: route", tr == ["_t_cis_gate_end"], str(tr))
-        check("I2, removal, TS16G: nothing turned away", r.mem.r8(UNIT + eq["CFU_OptRefused"]) == 0)
+        check(
+            "I2, removal, TS16G: nothing turned away", r.mem.r8(UNIT + eq["CFU_AtapiRefused"]) == 0
+        )
         check("I2, removal, TS16G: byte 15", b15 == 0, str(b15))
         # removal forgets the judgement even though the walk's bases stay
         r.insert(I2, 0)
         r.trace = []
         r.go("_t_disown")
-        check("removal: judged cleared", r.mem.r8(UNIT + eq["CFU_OptJudged"]) == 0)
+        check("removal: judged cleared", r.mem.r8(UNIT + eq["CFU_AtapiJudged"]) == 0)
         check(
             "removal: walk bases left as they were",
-            r.mem.r16(UNIT + eq["CFU_OptCfgBase"]) == 0x100,
-            hex(r.mem.r16(UNIT + eq["CFU_OptCfgBase"])),
+            r.mem.r16(UNIT + eq["CFU_AtapiCfgBase"]) == 0x100,
+            hex(r.mem.r16(UNIT + eq["CFU_AtapiCfgBase"])),
         )
-        r.go("_OptConfig", a0=CFG)
+        r.go("_AtapiConfig", a0=CFG)
         check("removal: byte 15", r.mem.r8(CFG + 3) == 0, str(r.mem.r8(CFG + 3)))
     finally:
         r.close()

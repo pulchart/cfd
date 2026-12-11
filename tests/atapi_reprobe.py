@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """a changed ATAPI setting cycles only an optical unit or a drive we turned
 away. A card the ATA gate took keeps working: no matcher, no ReleaseCard, no
-client notification. Drives the real _OptReprobe with the setting moved
+client notification. Drives the real _AtapiReprobe with the setting moved
 both ways.
 Run: python3 tests/atapi_reprobe.py
 """
@@ -22,13 +22,13 @@ NEED = (
     "CFD_ExecBase",
     "CFD_CardBase",
     "CFD_AtapiOn",
-    "CFU_OptOnSeen",
-    "CFU_OptRefused",
+    "CFU_AtapiOnSeen",
+    "CFU_AtapiRefused",
     "CFU_Optical",
     "CFU_DriveSize",
     "CFU_IDEAddr",
     "CFU_PLength",
-    "CFU_OptChanged",
+    "CFU_AtapiChanged",
     "CFU_CardHandle",
     "CAH_CardFlags",
 )
@@ -91,38 +91,38 @@ def run(image, eq, on, seen, optical, refused, size):
         for name in (
             "NotifyClients",
             "_MountAgentSignal",
-            "_OptMatchCIS",
-            "_OptTimerStop",
+            "_AtapiMatchCIS",
+            "_AtapiTimerStop",
             "_t_identify",
             "_t_check",
         ):
             trap(syms[name], lambda n=name: (trace.append(n), cpu.w_reg(0, 0)))
         mem.w8(DEV + eq["CFD_AtapiOn"], on)
-        mem.w8(UNIT + eq["CFU_OptOnSeen"], seen)
+        mem.w8(UNIT + eq["CFU_AtapiOnSeen"], seen)
         mem.w8(UNIT + eq["CFU_Optical"], optical)
-        mem.w8(UNIT + eq["CFU_OptRefused"], refused)
+        mem.w8(UNIT + eq["CFU_AtapiRefused"], refused)
         mem.w32(UNIT + eq["CFU_DriveSize"], size)
         # what a working card carries; a reprobe that leaves it alone keeps it
         mem.w32(UNIT + eq["CFU_IDEAddr"], 0xA20000)
         mem.w16(UNIT + eq["CFU_PLength"], 0x1234)
-        mem.w8(UNIT + eq["CFU_OptChanged"], 0x5A)
+        mem.w8(UNIT + eq["CFU_AtapiChanged"], 0x5A)
         mem.w8(UNIT + eq["CFU_CardHandle"] + eq["CAH_CardFlags"], 0x21)
         for r in range(15):
             cpu.w_reg(r, 0x88880000 + r)
         cpu.w_reg(11, UNIT)
         cpu.w_reg(12, DEV)
-        m.prepare(syms["_OptReprobe"], STACK)
+        m.prepare(syms["_AtapiReprobe"], STACK)
         assert m.was_exit(m.execute(400000)), "reprobe did not return"
         state = (
-            mem.r8(UNIT + eq["CFU_OptOnSeen"]),
+            mem.r8(UNIT + eq["CFU_AtapiOnSeen"]),
             mem.r8(UNIT + eq["CFU_Optical"]),
-            mem.r8(UNIT + eq["CFU_OptRefused"]),
+            mem.r8(UNIT + eq["CFU_AtapiRefused"]),
             mem.r32(UNIT + eq["CFU_DriveSize"]),
         )
         kept = (
             mem.r32(UNIT + eq["CFU_IDEAddr"]) == 0xA20000
             and mem.r16(UNIT + eq["CFU_PLength"]) == 0x1234
-            and mem.r8(UNIT + eq["CFU_OptChanged"]) == 0x5A
+            and mem.r8(UNIT + eq["CFU_AtapiChanged"]) == 0x5A
             and mem.r8(UNIT + eq["CFU_CardHandle"] + eq["CAH_CardFlags"]) == 0x21
         )
         return trace, state, kept
@@ -133,7 +133,7 @@ def run(image, eq, on, seen, optical, refused, size):
 CYCLE = [
     "NotifyClients",
     "_MountAgentSignal",
-    "_OptTimerStop",
+    "_AtapiTimerStop",
     "ReleaseCard",
     "OwnCard",
     "_t_identify",

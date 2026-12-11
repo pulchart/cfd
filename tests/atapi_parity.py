@@ -104,13 +104,13 @@ def run_asm(image, eq, cis):
             cpu.w_reg(r, 0x33330000 + r)
         cpu.w_reg(11, UNIT)
         cpu.w_reg(12, DEV)
-        m.prepare(syms["_OptWalkCIS"], STACK)
+        m.prepare(syms["_AtapiWalkCIS"], STACK)
         assert m.was_exit(m.execute(4000000)), "walker did not return"
         return dict(
             parsed=1 if cpu.r_reg(0) else 0,
-            cfg=mem.r16(UNIT + eq["CFU_OptCfgBase"]),
-            io=mem.r16(UNIT + eq["CFU_OptIoBase"]),
-            ctl=mem.r16(UNIT + eq["CFU_OptCtlBase"]),
+            cfg=mem.r16(UNIT + eq["CFU_AtapiCfgBase"]),
+            io=mem.r16(UNIT + eq["CFU_AtapiIoBase"]),
+            ctl=mem.r16(UNIT + eq["CFU_AtapiCtlBase"]),
         )
     finally:
         m.cleanup()

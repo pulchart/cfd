@@ -787,30 +787,30 @@ CFU_DelayPort		rs.b	MP_Sizeof	;reply port of CFU_DelayReq
 CFU_DelayReq		rs.b	TR_Sizeof	;timer request of Wait40/BusyWait
 CFU_ChangeNum		rs.l	1		;bumped whenever the medium changes
 	ifd	ATAPI
-CFU_OptWiring		rs.l	1		;the ROM wiring row this unit drives
-CFU_OptControl		rs.l	1		;mapped device-control register
-CFU_OptCmd		rs.b	16		;internal CDB
-CFU_OptReq		rs.b	SCSI_Sizeof	;internal SCSICmd
-CFU_OptData		rs.b	36		;inquiry/capacity buffer
-CFU_OptCfgBase		rs.w	1		;configuration register base from CONFIG
-CFU_OptIoBase		rs.w	1		;taskfile base from the chosen entry
-CFU_OptCtlBase		rs.w	1		;device control base from the same entry
+CFU_AtapiWiring		rs.l	1		;the ROM wiring row this unit drives
+CFU_AtapiControl	rs.l	1		;mapped device-control register
+CFU_AtapiCmd		rs.b	16		;internal CDB
+CFU_AtapiReq		rs.b	SCSI_Sizeof	;internal SCSICmd
+CFU_AtapiData		rs.b	36		;inquiry/capacity buffer
+CFU_AtapiCfgBase	rs.w	1		;configuration register base from CONFIG
+CFU_AtapiIoBase		rs.w	1		;taskfile base from the chosen entry
+CFU_AtapiCtlBase	rs.w	1		;device control base from the same entry
 CFU_Optical		rs.b	1		;a CD/DVD answered, independent of media
-CFU_OptChanged		rs.b	1		;latched UNIT ATTENTION
-CFU_OptStage		rs.b	1		;identify stage for failure reports
-CFU_OptCfgIndex		rs.b	1		;configuration index of that entry
-CFU_OptCfgLast		rs.b	1		;TPCC_LAST, highest index the card offers
-CFU_OptOnSeen		rs.b	1		;the setting this unit last acted on
-CFU_OptJudged		rs.b	1		;the ATAPI wiring check ran on this card
-CFU_OptRefused		rs.b	1		;a drive was released for want of the
+CFU_AtapiChanged	rs.b	1		;latched UNIT ATTENTION
+CFU_AtapiStage		rs.b	1		;identify stage for failure reports
+CFU_AtapiCfgIndex	rs.b	1		;configuration index of that entry
+CFU_AtapiCfgLast	rs.b	1		;TPCC_LAST, highest index the card offers
+CFU_AtapiOnSeen		rs.b	1		;the setting this unit last acted on
+CFU_AtapiJudged		rs.b	1		;the ATAPI wiring check ran on this card
+CFU_AtapiRefused	rs.b	1		;a drive was released for want of the
 						;setting and is still sitting in the slot
-CFU_OptIface		rs.b	1		;nonzero = DEFAULT entry uses I/O;
+CFU_AtapiIface		rs.b	1		;nonzero = DEFAULT entry uses I/O;
 						;non-default entries may inherit it
-CFU_OptOddLane		rs.b	1		;1 = odd registers only answer through
+CFU_AtapiOddLane	rs.b	1		;1 = odd registers only answer through
 						;the window, addressed by the even offset
 						;below them; 0 = the card also speaks 8 bits
-CFU_OptRetry		rs.b	1		;tries spent on the chunk being read
-CFU_OptLooks		rs.b	1		;looks left at a command that says it
+CFU_AtapiRetry		rs.b	1		;tries spent on the chunk being read
+CFU_AtapiLooks		rs.b	1		;looks left at a command that says it
 						;is done before it sent anything
 	endc
 
@@ -1739,7 +1739,7 @@ _Read:
 _Read64:
 	ifd	ATAPI
 	tst.b	CFU_Optical(a3)
-	bne.w	_OptRead64
+	bne.w	_AtapiRead64
 	endc
 	lea	_ReadBlocks(pc),a6
 _r_start:
@@ -2172,7 +2172,7 @@ _cgc_1:
 	move.b	CFU_ReceiveMode(a3),(a0)+ ;offset 10: read mode
 	move.b	CFU_WriteMode(a3),(a0)+	;offset 11: write mode
 	ifd	ATAPI
-	bsr	_OptConfig
+	bsr	_AtapiConfig
 	endc
 	move.l	sp,a0
 _cgc_copy:
@@ -2583,7 +2583,7 @@ _t_check:
 	bne.w	_t_disown		;card removed, which outranks any policy
 	ifd	ATAPI			;change queued against the card that left
 	bclr	#3,CFU_EventFlags(a3)
-	bne.w	_OptReprobe
+	bne.w	_AtapiReprobe
 	endc
 	move.w	#1,CFU_CardReady(a3)
 
@@ -2833,10 +2833,10 @@ _t_i2:
 ;   card has power: before CardProgramVoltage the tuples read back as zeros
 	ifd	ATAPI
 	ifd	ATAPI_TRACE
-	bsr	_OptDumpAttr
+	bsr	_AtapiDumpAttr
 	endc
 	clr.b	CFU_Optical(a3)
-	clr.b	CFU_OptJudged(a3)	;the ATA gate decides first
+	clr.b	CFU_AtapiJudged(a3)	;the ATA gate decides first
 	endc
 
 	; After a reset the card may report READY before its CIS is
@@ -3020,7 +3020,7 @@ _t_cis_reject:
 _t_cis_giveup:
 	bsr	_StopDeadline
 	ifd	ATAPI
-	bsr	_OptMatchCIS		;only a card the ATA gate refused
+	bsr	_AtapiMatchCIS		;only a card the ATA gate refused
 	tst.l	d0
 	bmi.s	_t_optical_refused
 	bne.s	_t_optical_probe
@@ -3029,13 +3029,13 @@ _t_cis_giveup:
 	bra.w	_t_ibreak
 	ifd	ATAPI
 _t_optical_probe:
-	bsr	_OptIdentify
+	bsr	_AtapiIdentify
 	tst.l	d0
 	beq.w	_t_identify_failed
 	bra.w	_t_iok
 _t_optical_refused:
-	st	CFU_OptRefused(a3)	;remember it, so a setting arriving later
-	bsr	_OptReportRefused	;can take this card back without having to
+	st	CFU_AtapiRefused(a3)	;remember it, so a setting arriving later
+	bsr	_AtapiReportRefused	;can take this card back without having to
 	bra.w	_t_ibreak		;ask the slot what is in it
 	endc
 
@@ -3290,11 +3290,11 @@ _t_shutdown:
 _t_disown:
 	DBGMSG	dbg_card_remove
 	ifd	ATAPI
-	clr.l	CFU_OptWiring(a3)
+	clr.l	CFU_AtapiWiring(a3)
 	clr.b	CFU_Optical(a3)
-	clr.b	CFU_OptChanged(a3)
-	clr.b	CFU_OptRefused(a3)	;whatever we turned away has left the slot
-	clr.b	CFU_OptJudged(a3)
+	clr.b	CFU_AtapiChanged(a3)
+	clr.b	CFU_AtapiRefused(a3)	;whatever we turned away has left the slot
+	clr.b	CFU_AtapiJudged(a3)
 	endc
 	clr.l	CFU_DriveSize(a3)
 	clr.w	CFU_PLength(a3)
@@ -3710,7 +3710,7 @@ _MountWorkEntry:
 	beq.w	_mw_done		;no memory: nothing mounts, agent still woken
 	bsr	_mwReadConfig		;cfd.prefs -> a5 frame
 	ifd	ATAPI
-	bsr	_OptApplyPrefs		;ATAPI policy also without ptable.library
+	bsr	_AtapiApplyPrefs		;ATAPI policy also without ptable.library
 	endc
 ;-- open ptable.library v2; without it there is nothing to reconcile
 	moveq.l	#2,d0
@@ -3806,10 +3806,10 @@ _mw_settled:
 _mw_unmount:
 	ifd	ATAPI
 	tst.b	CFU_Optical(a3)
-	bne.s	_mw_optabsent
-	tst.l	CFU_OptWiring(a3)
+	bne.s	_mw_atapiabsent
+	tst.l	CFU_AtapiWiring(a3)
 	beq.s	_mw_cardabsent
-_mw_optabsent:
+_mw_atapiabsent:
 	move.l	d6,a6
 	lea	s_name(pc),a1
 	moveq.l	#0,d0
@@ -4164,8 +4164,8 @@ _cfg_term:
 	lea	CFG_Buf(a5),a0
 	bsr	_cfgStripComments
 	ifd	ATAPI
-	bsr	_OptParsePrefs
-	bsr	_OptSpeedPrefs
+	bsr	_AtapiParsePrefs
+	bsr	_AtapiSpeedPrefs
 	endc
 ;-- AUTOMOUNT: an unrecognized value keeps the default and is reported in the
 ;   worker trace
@@ -5707,7 +5707,7 @@ _ri_fail:
 ;
 ; Caller contract:
 ;   The ATA task-file gate rejects ATAPI signatures. Any residual
-;   d0=2 result is released; the ATAPI path uses _OptIdentify instead.
+;   d0=2 result is released; the ATAPI path uses _AtapiIdentify instead.
 ;
 ; Side effects:
 ;   - Fills CFU_ConfigBlock with 512-byte IDENTIFY data
@@ -6086,7 +6086,7 @@ _rb_satapi:
 	beq.w	_rb_serror		;one sector already overflows a request
 	move.l	d0,d6			;the block size cannot change under the loop
 _rb_scsi:
-	clr.b	CFU_OptRetry(a3)	;one reset retry per chunk
+	clr.b	CFU_AtapiRetry(a3)	;one reset retry per chunk
 _rb_stry:
 	moveq.l	#0,d4
 	not.w	d4			;CDB count field is 16 bits
@@ -6111,11 +6111,11 @@ _rb_s1:
 	beq.s	_rb_schanged
 	cmp.b	#$29,CFU_IDEAsc(a3)
 	bne.s	_rb_sfail
-	tst.b	CFU_OptChanged(a3)
+	tst.b	CFU_AtapiChanged(a3)
 	bne.s	_rb_schanged		;an earlier media change is still pending
-	tst.b	CFU_OptRetry(a3)
+	tst.b	CFU_AtapiRetry(a3)
 	bne.s	_rb_sfail
-	addq.b	#1,CFU_OptRetry(a3)
+	addq.b	#1,CFU_AtapiRetry(a3)
 	bra.s	_rb_stry
 _rb_schanged:
 	moveq.l	#TDERR_DISKCHANGED,d0
@@ -6146,7 +6146,7 @@ _rb_skeep:
 _rb_serror:
 	move.b	#TDERR_NOTSPECIFIED,CFU_IOErr(a3)
 _rb_sboth:
-	bsr	_OptReportReadFail
+	bsr	_AtapiReportReadFail
 	bra.w	_rb_ready
 	endc
 
@@ -7269,12 +7269,12 @@ _su_wait:
 ; Only matched optical devices may issue PACKET commands.
 _Packet:
 	tst.b	CFU_Optical(a3)
-	bne.w	_OptPacket
+	bne.w	_AtapiPacket
 	moveq.l	#TDERR_DISKCHANGED,d0
 	rts
 ATAPIPoll:
 	tst.b	CFU_Optical(a3)
-	bne.w	_OptPoll
+	bne.w	_AtapiPoll
 	rts
 	endc
 	ifd	ATAPI

@@ -20,11 +20,11 @@ from toolchain import PTABLE_SRC, ROOT, VASM
 BASE, UNIT, DEV, ATTR, EXEC, STACK = 0x10000, 0x100000, 0x140000, 0x200000, 0x280000, 0x300000
 NEED = (
     "CFU_AttrPtr",
-    "CFU_OptWiring",
+    "CFU_AtapiWiring",
     "CFD_ExecBase",
     "CFD_AtapiOn",
-    "CFU_OptOnSeen",
-    "CFU_OptCfgLast",
+    "CFU_AtapiOnSeen",
+    "CFU_AtapiCfgLast",
 )
 
 
@@ -103,13 +103,13 @@ def run(image, eq, cis, on, stale_last=None):
         }
         mem.w32(DEV + eq["CFD_ExecBase"], EXEC)
         mem.w8(DEV + eq["CFD_AtapiOn"], on)
-        mem.w8(UNIT + eq["CFU_OptOnSeen"], 0xFF)  # a unit fresh to this setting
+        mem.w8(UNIT + eq["CFU_AtapiOnSeen"], 0xFF)  # a unit fresh to this setting
         mem.w_block(ATTR, bytes(2048))
         for i, b in enumerate(cis):
             mem.w8(ATTR + 2 * i, b)
         mem.w32(UNIT + eq["CFU_AttrPtr"], ATTR)
         if stale_last is not None:  # a unit that served another card
-            mem.w8(UNIT + eq["CFU_OptCfgLast"], stale_last)
+            mem.w8(UNIT + eq["CFU_AtapiCfgLast"], stale_last)
         for r in range(15):
             cpu.w_reg(r, 0x44440000 + r)
         cpu.w_reg(11, UNIT)
@@ -117,7 +117,7 @@ def run(image, eq, cis, on, stale_last=None):
         # deciding must not configure the card, on any of the three answers
         WATCH = [(ATTR, 4096), (0x1F0000, 4096)]
         before = [bytes(mem.r_block(a, n)) for a, n in WATCH]
-        m.prepare(syms["_OptMatchCIS"], STACK)
+        m.prepare(syms["_AtapiMatchCIS"], STACK)
         st = m.execute(4000000)
         assert m.was_exit(st), "matcher did not return"
         assert cpu.r_sp() == STACK, "matcher left the stack unbalanced"
@@ -126,7 +126,7 @@ def run(image, eq, cis, on, stale_last=None):
         d0 = cpu.r_reg(0)
         if d0 >= 0x80000000:
             d0 -= 0x100000000
-        return d0, mem.r32(UNIT + eq["CFU_OptWiring"])
+        return d0, mem.r32(UNIT + eq["CFU_AtapiWiring"])
     finally:
         m.cleanup()
 

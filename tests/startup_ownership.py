@@ -188,7 +188,7 @@ def events(image, eq, removed, policy):
     try:
         bits = (1 if removed else 0) | (8 if policy else 0)
         r.mem.w8(UNIT + eq["CFU_EventFlags"], bits)
-        for name in ("_t_disown", "_OptReprobe"):
+        for name in ("_t_disown", "_AtapiReprobe"):
             r.mark(name)
         return r.go("_t_check"), r.mem.r8(UNIT + eq["CFU_EventFlags"])
     finally:
@@ -235,7 +235,7 @@ with tempfile.TemporaryDirectory() as t:
     check("removal is taken before a policy reprobe", tr == ["_t_disown"], str(tr))
     check("and the policy event is still pending", left & 8, hex(left))
     tr, left = events(image, eq, removed=False, policy=True)
-    check("policy alone still reprobes", tr == ["_OptReprobe"], str(tr))
+    check("policy alone still reprobes", tr == ["_AtapiReprobe"], str(tr))
 
 print("FAIL" if bad else "PASS", len(bad), "failed")
 sys.exit(1 if bad else 0)

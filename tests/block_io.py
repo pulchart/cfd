@@ -179,7 +179,7 @@ def config(image, cpu_name, length, null, optical=True, judged=False):
         mem.w8(UNIT + E["CFU_ReceiveMode"], 3)
         mem.w8(UNIT + E["CFU_WriteMode"], 2)
         if judged:
-            mem.w8(UNIT + E["CFU_OptJudged"], 0xFF)  # the ATA gate refused it
+            mem.w8(UNIT + E["CFU_AtapiJudged"], 0xFF)  # the ATA gate refused it
         for r in range(16):
             cpu.w_reg(r, 0x1200 + r)
         cpu.w_reg(10, CMD)

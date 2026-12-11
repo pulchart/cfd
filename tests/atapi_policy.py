@@ -20,7 +20,7 @@ LVO_FORBID, LVO_PERMIT, LVO_SIGNAL = 132, 138, 324
 NEED = (
     "CFG_AtapiOn",
     "CFD_AtapiOn",
-    "CFU_OptOnSeen",
+    "CFU_AtapiOnSeen",
     "CFD_ExecBase",
     "CFU_EventFlags",
     "CFU_CardSig",
@@ -125,14 +125,14 @@ with tempfile.TemporaryDirectory() as t:
     try:
         d.mem.w8(DEV + eq["CFD_DosHook"], 0xA5)  # the DosHook byte below it
         d.stage(True)
-        d.call("_OptApplyPrefs")
+        d.call("_AtapiApplyPrefs")
         check("switching on publishes and signals", d.live() == 1 and d.signals == 1, str(d.live()))
         check("the byte below it is untouched", d.mem.r8(DEV + eq["CFD_DosHook"]) == 0xA5)
         d.stage(True)
-        d.call("_OptApplyPrefs")
+        d.call("_AtapiApplyPrefs")
         check("the same setting signals nothing", d.signals == 1, str(d.signals))
         d.stage(False)
-        d.call("_OptApplyPrefs")
+        d.call("_AtapiApplyPrefs")
         check(
             "switching off publishes and signals", d.live() == 0 and d.signals == 2, str(d.live())
         )
@@ -141,24 +141,24 @@ with tempfile.TemporaryDirectory() as t:
 
     d = Dev(image, eq)
     try:
-        d.mem.w8(UNIT + eq["CFU_OptOnSeen"], 0)
+        d.mem.w8(UNIT + eq["CFU_AtapiOnSeen"], 0)
         d.mem.w8(DEV + eq["CFD_AtapiOn"], 1)
-        check("a unit behind the setting is told so", d.call("_OptTakePending") != 0)
-        check("and is up to date afterwards", d.call("_OptTakePending") == 0)
+        check("a unit behind the setting is told so", d.call("_AtapiTakePending") != 0)
+        check("and is up to date afterwards", d.call("_AtapiTakePending") == 0)
     finally:
         d.close()
 
     # changed and changed back before the unit looked: nothing for it to do
     d = Dev(image, eq)
     try:
-        d.mem.w8(UNIT + eq["CFU_OptOnSeen"], 1)
+        d.mem.w8(UNIT + eq["CFU_AtapiOnSeen"], 1)
         d.mem.w8(DEV + eq["CFD_AtapiOn"], 1)
         d.stage(False)
-        d.call("_OptApplyPrefs")
+        d.call("_AtapiApplyPrefs")
         d.stage(True)
-        d.call("_OptApplyPrefs")
+        d.call("_AtapiApplyPrefs")
         check("two writes that cancel out leave the live byte", d.live() == 1, str(d.live()))
-        check("and the unit finds nothing to act on", d.call("_OptTakePending") == 0)
+        check("and the unit finds nothing to act on", d.call("_AtapiTakePending") == 0)
         check("even though both writes signalled", d.signals == 2, str(d.signals))
     finally:
         d.close()

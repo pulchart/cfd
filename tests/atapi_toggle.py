@@ -74,7 +74,7 @@ def run(image, eq, text, truncated=False, strip=False):
             for r in range(15):
                 cpu.w_reg(r, 0x77770000 + r)
             cpu.w_reg(13, CFG)
-        m.prepare(syms["_OptParsePrefs"], STACK)
+        m.prepare(syms["_AtapiParsePrefs"], STACK)
         st = m.execute(4000000)
         assert m.was_exit(st), "parser did not return"
         assert cpu.r_sp() == STACK, "parser left the stack unbalanced"

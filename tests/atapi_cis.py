@@ -16,7 +16,7 @@ from amitools.vamos.machine import Machine
 from toolchain import PTABLE_SRC, ROOT, VASM
 
 BASE, UNIT, DEV, ATTR, STACK = 0x10000, 0x100000, 0x140000, 0x200000, 0x300000
-NEED = ("CFU_AttrPtr", "CFU_OptCfgBase")
+NEED = ("CFU_AttrPtr", "CFU_AtapiCfgBase")
 
 
 def build(tmp):
@@ -80,11 +80,11 @@ def run(image, eq, cis):
             cpu.w_reg(r, 0x55550000 + r)
         cpu.w_reg(11, UNIT)
         cpu.w_reg(12, DEV)
-        m.prepare(syms["_OptWalkCIS"], STACK)
+        m.prepare(syms["_AtapiWalkCIS"], STACK)
         st = m.execute(4000000)
         assert m.was_exit(st), "walker did not return"
         assert cpu.r_sp() == STACK, "walker left the stack unbalanced"
-        return cpu.r_reg(0), mem.r16(UNIT + eq["CFU_OptCfgBase"])
+        return cpu.r_reg(0), mem.r16(UNIT + eq["CFU_AtapiCfgBase"])
     finally:
         m.cleanup()
 

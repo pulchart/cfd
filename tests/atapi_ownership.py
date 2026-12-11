@@ -23,8 +23,8 @@ NEED = (
     "CFU_CardHandle",
     "CAH_CardFlags",
     "CFD_AtapiOn",
-    "CFU_OptOnSeen",
-    "CFU_OptRefused",
+    "CFU_AtapiOnSeen",
+    "CFU_AtapiRefused",
     "CFU_Optical",
     "CFU_DriveSize",
     "CARDF_REMOVEHANDLE",
@@ -95,7 +95,7 @@ def run(image, eq, own_result):
             t = m.get_traps().alloc(lambda op, pc: None)
             mem.w16(EXEC - lvo, 0xA000 | t)
             mem.w16(EXEC - lvo + 2, 0x4E75)
-        for name in ("NotifyClients", "_MountAgentSignal", "_OptTimerStop"):
+        for name in ("NotifyClients", "_MountAgentSignal", "_AtapiTimerStop"):
             t = m.get_traps().alloc(lambda op, pc: None)
             mem.w16(syms[name], 0xA000 | t)
             mem.w16(syms[name] + 2, 0x4E75)
@@ -106,15 +106,15 @@ def run(image, eq, own_result):
             mem.w16(syms[name] + 2, 0x4E75)
         mem.w8(UNIT + eq["CFU_CardHandle"] + eq["CAH_CardFlags"], DELAY)
         mem.w8(DEV + eq["CFD_AtapiOn"], 1)
-        mem.w8(UNIT + eq["CFU_OptOnSeen"], 0)
-        mem.w8(UNIT + eq["CFU_OptRefused"], 0xFF)  # a drive we turned away
+        mem.w8(UNIT + eq["CFU_AtapiOnSeen"], 0)
+        mem.w8(UNIT + eq["CFU_AtapiRefused"], 0xFF)  # a drive we turned away
         mem.w8(UNIT + eq["CFU_Optical"], 0)
         mem.w32(UNIT + eq["CFU_DriveSize"], 0)
         for r in range(15):
             cpu.w_reg(r, 0x88880000 + r)
         cpu.w_reg(11, UNIT)
         cpu.w_reg(12, DEV)
-        m.prepare(syms["_OptReprobe"], STACK)
+        m.prepare(syms["_AtapiReprobe"], STACK)
         st = m.execute(400000)
         assert m.was_exit(st), "reprobe did not return"
         return trace
