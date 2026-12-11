@@ -561,16 +561,22 @@ CMM_Sizeof		= 24
 
 A_Pb		= $bfe101		;Centronics data register
 
+RSALIGN	macro				;round the rs counter up to a multiple of \1
+	rsset	(__RS+\1-1)&-\1
+	endm
+
 ;--- private structs ---------------------------------------
 ;
 ; CompactFlashDevice (CFD) - Device base structure
 ; Extends standard Amiga device structure (36 bytes)
 ;
 ;struct CompactFlashDevice
-CFD_ExecBase	= 36			;exec.library base pointer
-CFD_DosBase	= 40			;dos.library base pointer
-CFD_CardBase	= 44			;card.resource base pointer
-CFD_SegList	= 48			;segment list for expunge
+	rsset	LIB_Sizeof
+	RSALIGN	4
+CFD_ExecBase		rs.l	1		;exec.library base pointer
+CFD_DosBase		rs.l	1		;dos.library base pointer
+CFD_CardBase		rs.l	1		;card.resource base pointer
+CFD_SegList		rs.l	1		;segment list for expunge
 ;CFD_Unit	= 52			-> cfd_pub.i (shared with compactflash.automount)
 ; CFD extension for autoboot cooperation with ptable.library. Always
 ; present so the build is autoboot-capable in ROM without any
@@ -588,7 +594,11 @@ CFD_SegList	= 48			;segment list for expunge
 ;                                the MountAgent defers all work until set
 ;CFD_BootDone	= 56			-> cfd_pub.i (shared with compactflash.automount)
 ;CFD_DosReady	= 57			-> cfd_pub.i (shared with compactflash.automount)
-CFD_Sizeof	= 60
+	ifne	__RS-CFD_Unit
+	fail	"CFD fields run into CFD_Unit (cfd_pub.i)"
+	endc
+	rsset	CFD_DosHook+1
+CFD_Sizeof		rs.b	0
 
 ;---------------------------------------------------------------------------
 ; CompactFlashUnit (CFU) - Per-unit state structure
@@ -596,133 +606,140 @@ CFD_Sizeof	= 60
 ; Passed in a3 register to most internal functions
 ;---------------------------------------------------------------------------
 ;struct CompactFlashUnit
-CFU_Flags	= 38			;unit flags (CFUF_*)
-CFU_Device	= 40			;back-pointer to CFD
+	rsset	UN_Sizeof
+CFU_Flags		rs.w	1		;unit flags (CFUF_*)
+CFU_Device		rs.l	1		;back-pointer to CFD
 
 ;--- Diagnostics ---
-CFU_UnitSize	= 44			;size of this struct
-CFU_ResVersion	= 48			;resource version
-CFU_ResRev	= 50			;resource revision
-CFU_Debug	= 52			;debug flags
-CFU_ActiveHacks	= 54			;active compatibility hacks
-CFU_ReadErrors	= 56			;read error counter (long)
-CFU_WriteErrors	= 60			;write error counter (long)
+CFU_UnitSize		rs.l	1		;size of this struct
+CFU_ResVersion		rs.w	1		;resource version
+CFU_ResRev		rs.w	1		;resource revision
+CFU_Debug		rs.w	1		;debug flags
+CFU_ActiveHacks		rs.w	1		;active compatibility hacks
+CFU_ReadErrors		rs.l	1		;read error counter
+CFU_WriteErrors		rs.l	1		;write error counter
 
 ;--- Timer ---
-CFU_TimeReq	= 64			;struct IORequest for timer.device
+CFU_TimeReq		rs.b	TR_Sizeof	;struct IORequest for timer.device
 
 ;--- Task/Signal management ---
-CFU_Process	= 104			;unit process pointer
-CFU_CardSig	= 108			;signal for card events
-CFU_Signals2	= 112			;signal mask: timer + card
-CFU_Signals3	= 116			;signal mask: timer + card + ioreq
-CFU_CardHandle	= 120			;card.resource handle
+CFU_Process		rs.l	1		;unit process pointer
+CFU_CardSig		rs.l	1		;signal for card events
+CFU_Signals2		rs.l	1		;signal mask: timer + card
+CFU_Signals3		rs.l	1		;signal mask: timer + card + ioreq
+CFU_CardHandle		rs.b	CAH_Sizeof	;card.resource handle
 
 ;--- Interrupt servers ---
-CFU_InsertInt	= 148			;card insert interrupt
-CFU_RemoveInt	= 172			;card remove interrupt
-CFU_StatusInt	= 196			;status change interrupt
+	RSALIGN	4
+CFU_InsertInt		rs.b	IS_Sizeof	;card insert interrupt
+	RSALIGN	4
+CFU_RemoveInt		rs.b	IS_Sizeof	;card remove interrupt
+	RSALIGN	4
+CFU_StatusInt		rs.b	IS_Sizeof	;status change interrupt
 
 ;--- Card state ---
-CFU_EventFlags	= 220			;event flags byte
-				;  bit 0-1: card removed flags
-				;  bit 6: timer active
-CFU_IOErr	= 221			;last I/O error code
-CFU_IDEStatus	= 222			;last IDE status register
-CFU_IDEError	= 223			;last IDE error register
+	RSALIGN	4
+CFU_EventFlags		rs.b	1		;event flags
+						;  bit 0-1: card removed flags
+						;  bit 6: timer active
+CFU_IOErr		rs.b	1		;last I/O error code
+CFU_IDEStatus		rs.b	1		;last IDE status register
+CFU_IDEError		rs.b	1		;last IDE error register
 
 ;--- Memory pointers ---
-CFU_MemPtr	= 224			;PCMCIA common memory base
-CFU_AttrPtr	= 228			;PCMCIA attribute memory base
-CFU_IOPtr	= 232			;PCMCIA I/O space base
+CFU_MemPtr		rs.l	1		;PCMCIA common memory base
+CFU_AttrPtr		rs.l	1		;PCMCIA attribute memory base
+CFU_IOPtr		rs.l	1		;PCMCIA I/O space base
 
 ;--- Multi-sector settings ---
-CFU_MultiSize	= 236			;sectors per interrupt (from card)
-CFU_OpenFlags	= 238			;mount Flags field
-				;  bit 0: "cfd first" hack
-				;  bit 1: unused, was "skip PCMCIA signature"
-				;  bit 2: compatibility mode
-				;  bit 3: serial debug output (Flags=8)
-				;  bit 4: enforce multi mode 256 sectors (Flags=16)
-				;  bit 5: skip multi-sector override auto-detection (Flags=32)
+CFU_MultiSize		rs.w	1		;sectors per interrupt (from card)
+CFU_OpenFlags		rs.w	1		;mount Flags field
+						;  bit 0: "cfd first" hack
+						;  bit 1: unused, was "skip PCMCIA signature"
+						;  bit 2: compatibility mode
+						;  bit 3: serial debug output (Flags=8)
+						;  bit 4: enforce multi mode 256 sectors (Flags=16)
+						;  bit 5: skip multi-sector override auto-detection (Flags=32)
 CFUF_SERIALDEBUG = 8			;Flags = 8 enables serial debug
 
 ;--- Transfer configuration ---
-CFU_DTSize	= 240			;DeviceTData size
-CFU_DTSpeed	= 244			;DeviceTData speed
-CFU_DTType	= 248			;DeviceTData type
-CFU_DTFlags	= 249			;DeviceTData flags
-CFU_CardReady	= 250			;0 during recognition/init, 1 when ready
+CFU_DTSize		rs.l	1		;DeviceTData size
+CFU_DTSpeed		rs.l	1		;DeviceTData speed
+CFU_DTType		rs.b	1		;DeviceTData type
+CFU_DTFlags		rs.b	1		;DeviceTData flags
+CFU_CardReady		rs.w	1		;0 during recognition/init, 1 when ready
 
 ;--- Client management ---
-CFU_Clients	= 252			;struct List of disk change clients
-CFU_Request	= 264			;current IORequest pointer
+CFU_Clients		rs.b	12		;struct MinList of disk change clients
+CFU_Request		rs.l	1		;current IORequest pointer
 
 ;--- Drive geometry ---
-CFU_DriveSize	= 268			;total sectors (LBA count)
-CFU_BlockSize	= 272			;bytes per sector (usually 512)
+CFU_DriveSize		rs.l	1		;total sectors (LBA count)
+CFU_BlockSize		rs.l	1		;bytes per sector (usually 512)
 
 ;--- Current I/O operation ---
-CFU_Block	= 276			;current block number
-CFU_Count	= 280			;bytes remaining
-CFU_Buffer	= 284			;buffer pointer
-CFU_Try		= 288			;retry counter
+CFU_Block		rs.l	1		;current block number
+CFU_Count		rs.l	1		;bytes remaining
+CFU_Buffer		rs.l	1		;buffer pointer
+CFU_Try			rs.w	1		;retry counter
 
 ;--- SCSI emulation ---
-CFU_SCSIState	= 290			;SCSI state machine
-CFU_ConfigAddr	= 292			;card configuration address
-CFU_RWFlags	= 296			;read/write flags
-CFU_BlockShift	= 298			;log2(blocksize), e.g. 9 for 512
+CFU_SCSIState		rs.w	1		;SCSI state machine
+CFU_ConfigAddr		rs.l	1		;card configuration address
+CFU_RWFlags		rs.w	1		;read/write flags
+CFU_BlockShift		rs.w	1		;log2(blocksize), e.g. 9 for 512
 
 ;--- Transfer modes ---
 ; These select PIO transfer method (byte/word, I/O mapped/memory mapped)
-CFU_ReadMode	= 300			;read transfer mode
-CFU_WriteMode	= 301			;write transfer mode
-CFU_ReceiveMode	= 302			;receive transfer mode (for identify)
-CFU_SendMode	= 303			;send transfer mode
+CFU_ReadMode		rs.b	1		;read transfer mode
+CFU_WriteMode		rs.b	1		;write transfer mode
+CFU_ReceiveMode		rs.b	1		;receive transfer mode (for identify)
+CFU_SendMode		rs.b	1		;send transfer mode
 
 ;--- Watchdog ---
-CFU_WatchInt	= 304			;watchdog interrupt
-CFU_WatchTimer	= 328			;watchdog timer value
+CFU_WatchInt		rs.b	IS_Sizeof	;watchdog interrupt
+	RSALIGN	4
+CFU_WatchTimer		rs.w	1		;watchdog timer value
 
 ;--- IDE state ---
-CFU_IDESense	= 330			;IDE sense data
-CFU_unused2	= 331			;reserved
-CFU_OKInts	= 332			;successful interrupt count
-CFU_FastInts	= 336			;fast interrupt count
-CFU_LostInts	= 340			;lost interrupt count
+CFU_IDESense		rs.b	1		;IDE sense data
+CFU_unused2		rs.b	1		;reserved
+CFU_OKInts		rs.l	1		;successful interrupt count
+CFU_FastInts		rs.l	1		;fast interrupt count
+CFU_LostInts		rs.l	1		;lost interrupt count
 
 ;--- IDE command block ---
-CFU_IDEAddr	= 344			;IDE register base address
-CFU_IDESet	= 348			;IDE command buffer (8 bytes)
-				;  +0: Features
-				;  +1: Sector Count
-				;  +2: LBA Low (7:0)
-				;  +3: LBA Mid (15:8)
-				;  +4: LBA High (23:16)
-				;  +5: Device/Head (27:24 + flags)
-				;  +6: Command
-				;  +7: (unused)
+CFU_IDEAddr		rs.l	1		;IDE register base address
+CFU_IDESet		rs.b	8		;IDE command buffer
+						;  +0: Features
+						;  +1: Sector Count
+						;  +2: LBA Low (7:0)
+						;  +3: LBA Mid (15:8)
+						;  +4: LBA High (23:16)
+						;  +5: Device/Head (27:24 + flags)
+						;  +6: Command
+						;  +7: (unused)
 
 ;--- SCSI direct ---
-CFU_SCSIStruct	= 356			;SCSI command structure
-CFU_PLength	= 386			;ATAPI packet length (12 or 16), 0=ATA
-CFU_Packet	= 388			;ATAPI command packet
+CFU_SCSIStruct		rs.b	SCSI_Sizeof	;SCSI command structure
+CFU_PLength		rs.w	1		;ATAPI packet length (12 or 16), 0=ATA
+CFU_Packet		rs.b	16		;ATAPI command packet
 
 ;--- IDENTIFY data ---
-CFU_ConfigBlock	= 404			;512-byte IDENTIFY buffer
+CFU_ConfigBlock		rs.b	512		;IDENTIFY buffer
 
 ;--- Message port ---
-CFU_TimePort	= 916			;timer reply port
+CFU_TimePort		rs.b	MP_Sizeof	;timer reply port
 
 ;--- Termination ---
-CFU_KillSig	= 952			;kill signal number
-CFU_KillTask	= 956			;task to signal on kill
-CFU_CacheFlags	= 960			;saved cache flags
+	RSALIGN	4
+CFU_KillSig		rs.l	1		;kill signal number
+CFU_KillTask		rs.l	1		;task to signal on kill
+CFU_CacheFlags		rs.l	1		;saved cache flags
 
 ;--- Multi-sector R/W ---
-CFU_MultiSizeRW	= 964			;sectors per transfer, 256 or the firmware count
-				;set from card or override (Flags=16)
+CFU_MultiSizeRW		rs.w	1		;sectors per transfer, 256 or the firmware count
+						;set from card or override (Flags=16)
 
 ;--- Runtime-bound I/O handlers (see _BindIOHandlers header for dispatch flow) ---
 ; Set once probing converges and rebind on any later mode change.
@@ -730,15 +747,15 @@ CFU_MultiSizeRW	= 964			;sectors per transfer, 256 or the firmware count
 ;   d0 = byte count, a2 = buffer, a3 = CFU
 ; Handler returns via rts with a2 advanced. All data registers may
 ; be clobbered. Points at one of pi_mode0..pi_mode4 / po_mode0..po_mode4.
-CFU_Pad966	= 966			;alignment padding (2 bytes)
-CFU_ReadBlockFn	= 968			;bound read-block handler (longword)
-CFU_WriteBlockFn = 972			;bound write-block handler (longword)
+	RSALIGN	4
+CFU_ReadBlockFn		rs.l	1		;bound read-block handler
+CFU_WriteBlockFn	rs.l	1		;bound write-block handler
 
 ;--- Pre-baked I/O data-port pointer ---
 ; = CFU_IOPtr + 8. PIO I/O-space handlers (pi_mode0..3, po_mode0..3)
 ; load this directly instead of recomputing the +8 every call.
 ; Written alongside CFU_IOPtr at probe time.
-CFU_DataPort	= 976			;PCMCIA I/O base + 8 (longword)
+CFU_DataPort		rs.l	1		;PCMCIA I/O base + 8
 
 ;--- DOS-time automount agent (per unit) ---
 ; A small Exec task spawned at unit startup. The unit task signals it
@@ -747,11 +764,16 @@ CFU_DataPort	= 976			;PCMCIA I/O base + 8 (longword)
 ; the Forbid window that NotifyClients runs under.
 ;CFU_MountAgent	= 980			-> cfd_pub.i (shared with compactflash.automount)
 ;CFU_MountSig	= 984			-> cfd_pub.i (shared with compactflash.automount)
-CFU_MountDone	= 988			;worker-done signal mask (agent's bit)
-CFU_DelayPort	= 992			;reply port of CFU_DelayReq (34 bytes)
-CFU_DelayReq	= 1028			;timer request of Wait40/BusyWait
+	ifne	__RS-CFU_MountAgent
+	fail	"CFU fields run into CFU_MountAgent (cfd_pub.i)"
+	endc
+	rsset	CFU_MountSig+4
+CFU_MountDone		rs.l	1		;worker-done signal mask (agent's bit)
+CFU_DelayPort		rs.b	MP_Sizeof	;reply port of CFU_DelayReq
+	RSALIGN	4
+CFU_DelayReq		rs.b	TR_Sizeof	;timer request of Wait40/BusyWait
 
-CFU_Sizeof	= 1068
+CFU_Sizeof		rs.b	0
 
 
 ;CFU_Flags
@@ -3662,25 +3684,27 @@ CFGSRC_ARCHIVE	= 3			;SYS:Prefs/Env-Archive/cfd.prefs
 
 CFG_NPFX	= 8			;UNMOUNT prefix longs, terminator included
 
-CFG_Buf		= 0			;config text buffer (0..CFG_BUFSZ-1)
-CFG_Prefixes	= CFG_BUFSZ		;UNMOUNT dostype list, 0-terminated
-CFG_AutoMount	= CFG_Prefixes+CFG_NPFX*4	;byte (1 = automount on)
-CFG_CtlNext	= CFG_AutoMount+1	;byte (control slots used)
-CFG_OvNext	= CFG_AutoMount+2	;byte (override rows used)
-CFG_Source	= CFG_AutoMount+3	;byte CFGSRC_*
-CFG_AmBad	= CFG_AutoMount+4	;byte (1 = AUTOMOUNT value not recognized)
-CFG_Trunc	= CFG_AutoMount+5	;byte (1 = prefs filled the buffer)
-CFG_UnmStatic	= CFG_AutoMount+6	;byte (1 = static mounts follow UNMOUNT, default;
-					;0 = UNMOUNT_STATIC 0, keep hand-mounted nodes)
-CFG_MntUsed	= CFG_AutoMount+7	;byte (1 = MOUNT_USED: a hand mountlist may claim
-					;an already-served partition; default 0)
-CFG_DbgRead	= CFG_AutoMount+12	;long bytes read (-1 = no prefs found)
-CFG_MountCfg	= CFG_DbgRead+4		;MountCfg, mc_Sizeof bytes
-CFG_Overrides	= CFG_MountCfg+mc_Sizeof	;(CFG_OVMAX+1) override rows
-CFG_Controls	= CFG_Overrides+(CFG_OVMAX+1)*ovr_Sizeof	;string slots
-CFG_Binds	= CFG_Controls+CFG_NCTL*CFG_CTLSZ	;CFG_NBIND binding rows
-CFG_Key		= CFG_Binds+CFG_NBIND*bnd_Sizeof	;CFG_KEYSZ bytes
-CFG_SIZEOF	= CFG_Key+CFG_KEYSZ
+	rsreset
+CFG_Buf			rs.b	CFG_BUFSZ	;config text buffer
+CFG_Prefixes		rs.l	CFG_NPFX	;UNMOUNT dostype list, 0-terminated
+CFG_AutoMount		rs.b	1		;1 = automount on
+CFG_CtlNext		rs.b	1		;control slots used
+CFG_OvNext		rs.b	1		;override rows used
+CFG_Source		rs.b	1		;CFGSRC_*
+CFG_AmBad		rs.b	1		;1 = AUTOMOUNT value not recognized
+CFG_Trunc		rs.b	1		;1 = prefs filled the buffer
+CFG_UnmStatic		rs.b	1		;1 = static mounts follow UNMOUNT, default;
+						;0 = UNMOUNT_STATIC 0, keep hand-mounted nodes
+CFG_MntUsed		rs.b	1		;1 = MOUNT_USED: a hand mountlist may claim
+						;an already-served partition; default 0
+	RSALIGN	4
+CFG_DbgRead		rs.l	1		;bytes read (-1 = no prefs found)
+CFG_MountCfg		rs.b	mc_Sizeof	;MountCfg
+CFG_Overrides		rs.b	(CFG_OVMAX+1)*ovr_Sizeof	;override rows
+CFG_Controls		rs.b	CFG_NCTL*CFG_CTLSZ	;string slots
+CFG_Binds		rs.b	CFG_NBIND*bnd_Sizeof	;binding rows
+CFG_Key			rs.b	CFG_KEYSZ	;composed keyword
+CFG_SIZEOF		rs.b	0
 
 ;-- _mwLoadPrefs: read cfd.prefs into CFG_Buf from the first source that has
 ;   it: ENV: (GetVar), ENVARC:cfd.prefs, SYS:Prefs/Env-Archive/cfd.prefs.
