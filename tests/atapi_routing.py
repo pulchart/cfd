@@ -49,6 +49,9 @@ EQ = (
     "CopyTuple",
     "DeviceTuple",
     "WaitIO",
+    "SendIO",
+    "CheckIO",
+    "_AbortIO",
 )
 
 
@@ -187,6 +190,11 @@ class Rig:
         self.hook(CARD, eq["CardResetCard"], lambda: r.d0(1))
         self.hook(CARD, eq["CardProgramVoltage"], lambda: (r.note("5V"), r.d0(1)))
         self.hook(EXEC, eq["WaitIO"], lambda: None)
+        # CFU_TimeReq as a deadline: done after a second of Wait40s
+        self.hook(EXEC, eq["SendIO"], lambda: setattr(r, "armed", r.trace.count("Wait40")))
+        self.hook(EXEC, eq["CheckIO"], lambda: r.d0(r.trace.count("Wait40") - r.armed >= 25))
+        self.hook(EXEC, eq["_AbortIO"], lambda: None)
+        self.armed = 0
         self.stub("Wait40", lambda: r.note("Wait40"))
         for name in ("_MountAgentSignal", "ConfigureHBA", "NotifyClients"):
             self.stub(name)
@@ -359,7 +367,7 @@ with tempfile.TemporaryDirectory() as t:
             )
             check(name + ": pcmciacheck gate agrees", tool == ata, str(tool))
             if name == "I2 raw on":
-                check("I2 raw: NULL DEVICE retried ten times", waits == 10, str(waits))
+                check("I2 raw: gate read again for a second", waits == 25, str(waits))
         # a FUNCE whose data would run past the CIS the tool reads is not read
         edge = (
             H("01 03 d0 00 ff")
@@ -392,6 +400,10 @@ with tempfile.TemporaryDirectory() as t:
         check("late FUNCE: retried until readable", misses == 4, str(misses))
         check("late FUNCE: ATA route, no IDENTIFY PACKET", tr == ["_t_cis_gate_end"], str(tr))
         check("late FUNCE: byte 15", b15 == 0, str(b15))
+        # no CIS yet after the reset: the gate is read again until it is
+        tr, waits, b15 = r.insert(TS16G, 1, late={0x01: 3, 0x21: 3})
+        check("CIS not ready: gate read again", waits == 3, str(waits))
+        check("CIS not ready: ATA route, no IDENTIFY PACKET", tr == ["_t_cis_gate_end"], str(tr))
         # the I2 as card.resource reports it on hardware: DeviceTuple says
         # 0x0D although the raw dump gives type 0, so the drive reaches the
         # wiring check through the FUNCE give-up, not through FUNCID
@@ -401,8 +413,8 @@ with tempfile.TemporaryDirectory() as t:
         ):
             tr, waits, b15 = r.insert(I2, on, devtype=0x0D)
             reads = r.trace.count(("CopyTuple", 0x22))
-            check(f"I2 DEVICE 0x0D, ATAPI {on}: FUNCE tried ten times", reads == 10, str(reads))
-            check(f"I2 DEVICE 0x0D, ATAPI {on}: no DEVICE wait", waits == 0, str(waits))
+            check(f"I2 DEVICE 0x0D, ATAPI {on}: FUNCE ten times a read", reads == 260, str(reads))
+            check(f"I2 DEVICE 0x0D, ATAPI {on}: gate read for a second", waits == 25, str(waits))
             check(f"I2 DEVICE 0x0D, ATAPI {on}: route", tr == route, str(tr))
             check(f"I2 DEVICE 0x0D, ATAPI {on}: byte 15", b15 == 1, str(b15))
         # a refused drive, a real removal, then a CF
