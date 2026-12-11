@@ -10,8 +10,9 @@ import subprocess
 import tempfile
 from pathlib import Path
 
-HELPERS = runpy.run_path(str(Path(__file__).with_name("atapi.py")))
 from toolchain import PTABLE_SRC, ROOT, VASM
+
+HELPERS = runpy.run_path(str(Path(__file__).with_name("atapi.py")))
 
 UNIT, BUF = HELPERS["UNIT"], HELPERS["BUF"]
 

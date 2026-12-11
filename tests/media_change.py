@@ -5,7 +5,10 @@ notifies, and TD_CHANGESTATE must keep saying whether a disc is there.
 Run: python3 tests/media_change.py
 """
 
-import re, subprocess, sys, tempfile
+import re
+import subprocess
+import sys
+import tempfile
 from pathlib import Path
 from amitools.binfmt.BinFmt import BinFmt
 from amitools.binfmt.Relocate import Relocate

@@ -7,7 +7,10 @@ GETCONFIG byte 15 then says, and that pcmciacheck's gate agrees.
 Run: python3 tests/atapi_routing.py
 """
 
-import json, re, subprocess, sys, tempfile
+import re
+import subprocess
+import sys
+import tempfile
 from pathlib import Path
 from amitools.binfmt.BinFmt import BinFmt
 from amitools.binfmt.Relocate import Relocate

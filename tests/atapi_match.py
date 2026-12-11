@@ -7,7 +7,10 @@ Field offsets come from the assembler's own symbol listing.
 Run: python3 tests/atapi_match.py
 """
 
-import re, subprocess, sys, tempfile
+import re
+import subprocess
+import sys
+import tempfile
 from pathlib import Path
 from amitools.binfmt.BinFmt import BinFmt
 from amitools.binfmt.Relocate import Relocate
@@ -77,8 +80,8 @@ def cft(io=0xCA, ranges=((0x170, 7), (0x376, 1)), indx=0xC1, iface=0x81, asz=2, 
     if ranges:
         code = {0: 0, 1: 1, 2: 2, 4: 3}
         body += bytes([(code[lsz] << 6) | (code[asz] << 4) | (len(ranges) - 1)])
-        for a, l in ranges:
-            body += a.to_bytes(asz, "little") + l.to_bytes(lsz, "little")
+        for a, ln in ranges:
+            body += a.to_bytes(asz, "little") + ln.to_bytes(lsz, "little")
     return tpl(0x1B, body + bytes([0x2F]))
 
 
@@ -118,7 +121,7 @@ def run(image, eq, cis, on, stale_last=None):
         st = m.execute(4000000)
         assert m.was_exit(st), "matcher did not return"
         assert cpu.r_sp() == STACK, "matcher left the stack unbalanced"
-        for (a, n), b in zip(WATCH, before):
+        for (a, n), b in zip(WATCH, before, strict=True):
             assert bytes(mem.r_block(a, n)) == b, "the matcher wrote at %#x" % a
         d0 = cpu.r_reg(0)
         if d0 >= 0x80000000:

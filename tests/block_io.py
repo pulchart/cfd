@@ -1,7 +1,11 @@
 #!/usr/bin/env python3
 """Block I/O: real assembled code, mocked ATAPI transport."""
 
-import argparse, json, struct, subprocess, tempfile, re
+import argparse
+import struct
+import subprocess
+import tempfile
+import re
 from pathlib import Path
 from amitools.binfmt.BinFmt import BinFmt
 from amitools.binfmt.Relocate import Relocate

@@ -1,7 +1,8 @@
 """Compare ATA dispatch with ATAPI compiled out/in, using the same source."""
 
 import re
-import subprocess, tempfile
+import subprocess
+import tempfile
 from pathlib import Path
 from amitools.binfmt.BinFmt import BinFmt
 from amitools.binfmt.Relocate import Relocate

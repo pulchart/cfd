@@ -6,7 +6,11 @@ they share no code, so a disagreement here is a real finding.
 Run: python3 tests/atapi_parity.py
 """
 
-import json, re, subprocess, sys, tempfile
+import json
+import re
+import subprocess
+import sys
+import tempfile
 from pathlib import Path
 from amitools.binfmt.BinFmt import BinFmt
 from amitools.binfmt.Relocate import Relocate
@@ -140,8 +144,8 @@ def cft(
     )
     if ranges:
         body += bytes([0x60 | (len(ranges) - 1)])
-        for a, l in ranges:
-            body += bytes([a & 0xFF, a >> 8, l])
+        for a, ln in ranges:
+            body += bytes([a & 0xFF, a >> 8, ln])
     return tpl(0x1B, body + bytes([0x2F]))
 
 
@@ -244,9 +248,9 @@ def lint_side_effects():
     libc macro evaluating its argument twice. Refuse the pattern instead."""
     src = (ROOT / "src/pcmciacheck.c").read_text()
     hits = [
-        l.strip()
-        for l in src.splitlines()
-        if re.search(r"\b(putchar|putc|getc|toupper|tolower)\s*\([^)]*(\+\+|--)", l)
+        ln.strip()
+        for ln in src.splitlines()
+        if re.search(r"\b(putchar|putc|getc|toupper|tolower)\s*\([^)]*(\+\+|--)", ln)
     ]
     return hits
 

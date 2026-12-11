@@ -1,6 +1,9 @@
 """Execute assembled profile code with independent CIS/PIO/state fixtures."""
 
-import re, struct, subprocess, tempfile
+import re
+import struct
+import subprocess
+import tempfile
 from pathlib import Path
 from amitools.binfmt.BinFmt import BinFmt
 from amitools.binfmt.Relocate import Relocate
@@ -468,7 +471,7 @@ def policy_tests(image, cpu):
                 h.mem.w8(DEV + E["CFD_DosHook"], hook)
                 h.mem.w8(DEV + E["CFD_AtapiOn"], live)
                 h.mem.w8(frame + E["CFG_AtapiOn"], new)
-                h.trap(0x80000 - 324, lambda: signals.append(1))
+                h.trap(0x80000 - 324, lambda signals=signals: signals.append(1))
                 h.call("_OptApplyPrefs", {13: frame})
                 changed = live != new
                 assert h.mem.r8(DEV + E["CFD_DosHook"]) == hook, "the DosHook byte was overwritten"
@@ -508,7 +511,7 @@ def read_address_tests(image, cpu):
             h.mem.w32(REQ + 40, buf)
             h.mem.w32(UNIT + E["CFU_DriveSize"], capacity)
 
-            def read():
+            def read(h=h, calls=calls):
                 calls.append((h.cpu.r_reg(0), h.cpu.r_reg(1), h.cpu.r_reg(9)))
                 h.ret(h.cpu.r_reg(1))
 
@@ -547,7 +550,7 @@ def dispatch_tests(image, cpu):
                 ("_ATAIdentify", "identify"),
             ):
 
-                def trap(name=name):
+                def trap(name=name, h=h, calls=calls):
                     calls.append(name)
                     h.ret()
 
@@ -569,8 +572,8 @@ def absent_policy_tests(image, cpu):
             h.mem.w8(UNIT + E["CFU_Optical"], optical)
             h.mem.w32(UNIT + E["CFU_OptWiring"], h.syms["_opt_wiring"] if profile else 0)
             h.mem.w8(0xDA8000, 64 if present else 0)
-            h.trap(0x85000 - 60, lambda: calls.append("absent"))
-            h.trap("_mw_close", lambda: h.ret())
+            h.trap(0x85000 - 60, lambda calls=calls: calls.append("absent"))
+            h.trap("_mw_close", lambda h=h: h.ret())
             h.call("_mw_unmount", {6: 0x85000, 13: 0x70000})
             assert calls == (["absent"] if want else []), (optical, profile, present, calls)
             n += 1
@@ -631,10 +634,10 @@ def config_integration_tests(image, cpu):
             size = E["CFG_SIZEOF"]
             h.mem.w32(4, 0x80000)
             h.mem.w_block(frame - 8, b"\xa5" * (size + 16))
-            h.trap(0x80000 - 552, lambda: h.ret(0x82000))
-            h.trap(0x80000 - 414, lambda: h.ret())
+            h.trap(0x80000 - 552, lambda h=h: h.ret(0x82000))
+            h.trap(0x80000 - 414, lambda h=h: h.ret())
 
-            def load():
+            def load(h=h, content=content):
                 raw = content.encode()[: E["CFG_BUFSZ"] - 1]
                 h.mem.w_block(h.cpu.r_reg(13), raw)
                 h.cpu.w_reg(3, len(raw))
@@ -822,8 +825,8 @@ def main():
                     n += 1
                 packet_test(image, cpu, [{"count": 3}, {"count": 2}], 5, read, aligned=True)
                 n += 1
-            for l in (0, 5, 13, 16):
-                packet_test(image, cpu, [], 0, cdb_len=l)
+            for cdb_len in (0, 5, 13, 16):
+                packet_test(image, cpu, [], 0, cdb_len=cdb_len)
                 n += 1
             for bad in ("nullcdb", "nullbuf", "negative", "overflow"):
                 packet_test(image, cpu, [], 32, bad=bad)

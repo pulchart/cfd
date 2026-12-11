@@ -7,7 +7,10 @@ revokes ownership while the driver waits for 5V.
 Run: python3 tests/startup_ownership.py
 """
 
-import re, subprocess, sys, tempfile
+import re
+import subprocess
+import sys
+import tempfile
 from pathlib import Path
 from amitools.binfmt.BinFmt import BinFmt
 from amitools.binfmt.Relocate import Relocate

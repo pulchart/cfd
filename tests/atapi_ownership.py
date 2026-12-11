@@ -5,7 +5,10 @@ a card.resource that grants, refuses, and hands back a foreign owner.
 Run: python3 tests/atapi_ownership.py
 """
 
-import re, subprocess, sys, tempfile
+import re
+import subprocess
+import sys
+import tempfile
 from pathlib import Path
 from amitools.binfmt.BinFmt import BinFmt
 from amitools.binfmt.Relocate import Relocate
@@ -139,10 +142,10 @@ with tempfile.TemporaryDirectory() as t:
         steps == ["release", "own", "_t_identify"],
         str(steps),
     )
-    rel = [s for s in tr if s[0] == "release"][0]
+    rel = next(s for s in tr if s[0] == "release")
     check("released with REMOVEHANDLE", rel[1] == RM, hex(rel[1]))
     check("flags still set while the handle was registered", rel[2] == DELAY, hex(rel[2]))
-    ownstep = [s for s in tr if s[0] == "own"][0]
+    ownstep = next(s for s in tr if s[0] == "own")
     check(
         "asked without DELAYOWNERSHIP, so the answer means something",
         ownstep[1] == 0,

@@ -8,7 +8,10 @@ _mwReadConfig which source won and what ATAPI ended up as.
 Run: python3 tests/atapi_config_loader.py
 """
 
-import re, subprocess, sys, tempfile
+import re
+import subprocess
+import sys
+import tempfile
 from pathlib import Path
 from amitools.binfmt.BinFmt import BinFmt
 from amitools.binfmt.Relocate import Relocate
