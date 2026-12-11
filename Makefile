@@ -6,26 +6,26 @@
 
 # Release version: YYYYMMDD package date + optional in-progress suffix
 # (-dev). Empty suffix for a final release.
-RELEASE_DATE = 20261127
-VERSION_SUFFIX =
+RELEASE_DATE = 20261211
+VERSION_SUFFIX = -dev
 
 # compactflash.device version
-CFD_MAJOR = 3
+CFD_MAJOR = 4
 CFD_MINOR = 0
-CFD_VERSION_SUFFIX =
-CFD_DATE = 27.11.2026
+CFD_VERSION_SUFFIX = -dev
+CFD_DATE = 11.12.2026
 
 # compactflash.automount version (optional boot/automount module)
 AUTOMOUNT_MAJOR = 2
-AUTOMOUNT_MINOR = 1
-AUTOMOUNT_VERSION_SUFFIX =
-AUTOMOUNT_DATE = 27.11.2026
+AUTOMOUNT_MINOR = 2
+AUTOMOUNT_VERSION_SUFFIX = -dev
+AUTOMOUNT_DATE = 11.12.2026
 
 # Tool-specific versions
-CFINFO_MAJOR = 1
-CFINFO_MINOR = 40
-CFINFO_VERSION_SUFFIX =
-CFINFO_DATE = 03.10.2026
+CFINFO_MAJOR = 2
+CFINFO_MINOR = 0
+CFINFO_VERSION_SUFFIX = -dev
+CFINFO_DATE = 11.12.2026
 
 PCMCIASPEED_MAJOR = 1
 PCMCIASPEED_MINOR = 37
@@ -33,9 +33,9 @@ PCMCIASPEED_VERSION_SUFFIX =
 PCMCIASPEED_DATE = 03.10.2026
 
 PCMCIACHECK_MAJOR = 2
-PCMCIACHECK_MINOR = 3
-PCMCIACHECK_VERSION_SUFFIX =
-PCMCIACHECK_DATE = 27.11.2026
+PCMCIACHECK_MINOR = 4
+PCMCIACHECK_VERSION_SUFFIX = -dev
+PCMCIACHECK_DATE = 11.12.2026
 
 # CI sets CI_SUFFIX (-pr<n>.<hash>, ...); it replaces every suffix above,
 # so no CI build carries the name of a release
@@ -135,11 +135,14 @@ else
 endif
 
 # ATAPI: compile in the ATAPI handler
-# Default (0): handler compiled out
-ATAPI ?= 0
+# Runtime opt-in with ATAPI 1 in cfd.prefs; ATAPI=0 removes the handler.
+ATAPI ?= 1
 ifeq ($(ATAPI),1)
   TEXT := $(TEXT), +atapi
   DEFINITIONS += -DATAPI=$(ATAPI)
+  ifeq ($(ATAPI_TRACE),1)
+    DEFINITIONS += -DATAPI_TRACE=1
+  endif
 else
   TEXT := $(TEXT), -atapi
 endif
@@ -201,7 +204,8 @@ test-integration:
 else
 
 # -I $(PTABLE_SRC) lets the driver resolve the submodule's ptable_pub.i.
-VASMFLAGS = -Fhunkexe -nosym $(DEFINITIONS) -I $(PTABLE_SRC)
+# -opt-allbra shortens sized branches too.
+VASMFLAGS = -Fhunkexe -nosym -opt-allbra $(DEFINITIONS) -I $(PTABLE_SRC)
 VBCCFLAGS = +aos68k -O2 -c99 -I$(NDK)/Include_H
 
 # CPU tier flags
@@ -224,7 +228,8 @@ OUTDIR_C = $(OUTDIR)/c
 SOURCE = $(SRCDIR)/cfd.s
 # Extra sources pulled in via "include" from cfd.s.  Listed here so
 # a change to them triggers a rebuild of the driver targets below.
-SOURCE_DEPS = $(PTABLE_SRC)/ptable_pub.i \
+SOURCE_DEPS = $(SRCDIR)/cfd_atapi.s $(SRCDIR)/cfd_atapi_debug.i $(SRCDIR)/cfd_atapi_wiring.i \
+              $(PTABLE_SRC)/ptable_pub.i \
               $(LIBSRC)/umul32.i \
               $(LIBSRC)/log2.i \
               $(LIBSRC)/udivmod32.i \
@@ -627,9 +632,13 @@ checksums: $(DRIVER_TARGETS) $(LIBRARY_TARGETS) $(TARGET_CFINFO) $(TARGET_PCMCIA
 
 
 TEST_SUITES = ata_contracts config_loader mountcfg rom_hunks
+TEST_SUITES += atapi block_io atapi_attention ata_equivalence atapi_cis atapi_match \
+               atapi_parity atapi_toggle atapi_policy atapi_ownership startup_ownership \
+               atapi_config_loader media_change atapi_rom atapi_routing atapi_reprobe
 .PHONY: test check-test-deps test-list-update lint test-integration $(IT_TOOLS)
 check-test-deps:
 	$(Q)CFD_PTABLE="$(PTABLE)" python3 tests/deps.py
+	$(Q)command -v cc >/dev/null || { echo "Host C compiler cc required for ATAPI parser parity"; exit 1; }
 test: check-test-deps
 	$(Q)set -e; for suite in $(TEST_SUITES); do \
 		echo "TEST $$suite"; CFD_PTABLE="$(PTABLE)" python3 tests/$$suite.py; \
@@ -685,7 +694,7 @@ help:
 	@echo "  V=1                 - Verbose output (show full compiler messages)"
 	@echo "  GTIMING=1           - Enable Gayle timing optimization (experimental)"
 	@echo "  FUNCEXT_VOTING=0    - Relaxed CIS gate: report FUNCEXT but always accept (default: enforce IDE)"
-	@echo "  ATAPI=1             - Compile in the ATAPI handler (default: out; untested, no pass CIS gating till refactored)"
+	@echo "  ATAPI=0             - Omit the ATAPI handler (default: compiled, runtime off)"
 	@echo "  TOOLCHAIN_IMAGE=... - amiga-toolchain image the targets run in"
 	@echo ""
 	@echo "Note: every device build carries a tiny RTF_COLDSTART stub"

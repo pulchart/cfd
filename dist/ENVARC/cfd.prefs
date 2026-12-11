@@ -14,3 +14,19 @@ CONTROL_FAT -d-D+q
 ; A static mount over an already-automounted partition is refused
 ; (object in use). Set 1 to allow it anyway.
 ;MOUNT_USED 1
+
+; ATAPI is compiled in and off until this says otherwise. A CD or DVD drive
+; on wiring the driver knows is then driven; anything else is left alone.
+; pcmciacheck -cis reports whether the card in the slot is such a drive.
+;ATAPI 1
+
+; The handler file for an ATAPI medium, used when no filesystem is
+; registered for DosType CD01; FORCE_ATAPI 1 uses it even then. With
+; neither the medium is published but not mounted. Both below read it;
+; ODFileSystem accepts ACTION_DIE, so removing the drive retires its node.
+;HANDLER_ATAPI L:ODFileSystem
+;HANDLER_ATAPI L:CDFileSystem
+
+; Gayle timing for the drive: 100, 150, 250 or 720 ns. The default is 720,
+; the slowest, which is what the one tested drive runs at.
+;ATAPI_SPEED 720

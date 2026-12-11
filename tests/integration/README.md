@@ -55,8 +55,8 @@ Optional parameters:
 
 | Scenario | Checks |
 |---|---|
-| `automount` | default `cfd.prefs`: CF0 mounts, `lsptres` shows it mounted with `CONTROL_FAT`, payload reads back, a written file lands on the image |
-| `automount_off` | `AUTOMOUNT 0`: the card is identified, nothing mounts |
+| `automount` | default `cfd.prefs`: CF0 mounts, `lsptres` shows it mounted with `CONTROL_FAT`, payload reads back, a written file lands on the image; the card is identified as ATA and not weighed as an ATAPI drive |
+| `automount_off` | `AUTOMOUNT 0`: the card is identified as ATA, nothing mounts |
 | `static` | `AUTOMOUNT 0` and a hand mount of CF0 from a mountlist |
 | `static_in_use` | a hand mount of an automounted partition is refused, object in use |
 | `static_mount_used` | `MOUNT_USED 1` lets that hand mount through |

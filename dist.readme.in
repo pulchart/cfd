@@ -5,7 +5,7 @@ Type:         driver/media
 Version:      @VERSION@
 Requires:     AmigaOS 2.0+, PCMCIA slot, CF-to-PCMCIA or SD-to-CF adapter
 Architecture: m68k-amigaos
-Replaces:     driver/media/cfd.v20261115.lha
+Replaces:     driver/media/cfd.v20261127.lha
 Kurz:         PCMCIA CompactFlash-Treiber A600/1200
 
 PCMCIA CompactFlash driver and supporting tools for Amiga 600/1200. Fork of driver/media/CFD133.lha.
@@ -17,43 +17,15 @@ COMPONENTS IN THIS RELEASE
 WHAT'S NEW (@DATE@)
 =======================
 
-* Version 1.34 fixed newer cards that were not identified, but why the fix
-  worked stayed a mystery for more than a year. It turned out to work only
-  by a side effect, and a correct fix replaces it now.
-* The same fix also covers SD-to-CF adapters, so the workaround that 1.33
-  added for them is gone.
-* Improved AROS and ApolloOS support. compactflash.device no longer hangs
-  when it is first opened, compactflash.device and compactflash.automount
-  no longer crash with the full build, and inserting a card no longer
-  freezes the system.
-* When a card's CIS cannot be read right after a reset, compactflash.device
-  reads it again for up to a second instead of releasing the card at once.
-* Install sets the execute bit on the files it copies.
-* pcmciacheck 2.3: -identify judges the card by read mode 0, the only mode
-  compactflash.device reads IDENTIFY in.
-
-Build and tests:
-
-* Improved build. Every change is built and packaged automatically, the
-  same way on every machine, and the release archive comes from that build.
-
-* Much improved testing with new integration tests in FS-UAE and an
-  emulated PCMCIA card. They insert, swap and pull out cards, even in the
-  middle of a write, and run automatically on AROS and ApolloOS, and
-  locally also on AmigaOS 3.1 and 3.2.3.
-  See https://github.com/pulchart/cfd/tree/master/tests/integration
-
-FEATURES
-========
-* Supports CompactFlash, MicroDrive, and various adapters (SD, MemoryStick, SmartMedia)
-* TD64 and SCSI emulation support
-* Works with fat95 filesystem for FAT32 support, not excluding Amiga native
-  (ffs, sfs, pfs) filesystems
-* Scans and automounts RDB, MBR, GPT and whole cards without a partition
-  table via ptable.library
-* Serial debug output for troubleshooting (Flags = 8)
-* Transfer speeds up to 2.2 MB/s read, 1.9 MB/s write
-  (in multi-sector mode if firmware supports it or with Flags = 16 override)
+* Added PCMCIA ATAPI CD/DVD drives, enabled with ATAPI 1 in cfd.prefs. The
+  disc mounts as CD0, HANDLER_ATAPI and the other <fs> keys choose its
+  handler, and ATAPI_SPEED sets the Gayle timing. It needs ptable.library
+  3.1.
+* compactflash.device 4.0 and compactflash.automount 2.2: removed the CRs
+  left in the serial debug lines.
+* CFInfo 2.0 reports the ATAPI setting and an identified CD/DVD drive.
+* pcmciacheck 2.4: -cis says whether compactflash.device can drive the card
+  as ATAPI.
 
 REQUIREMENTS
 ============
@@ -132,7 +104,7 @@ a real ROM.
 
 The per-filesystem config keys (UNMOUNT and the <fs> keys FLAGS,
 CONTROL, HANDLER, DOSTYPE, FORCE, STACK, PRI) accept only DOS, FFS,
-SFS, PFS and FAT. Any other name is silently ignored.
+SFS, PFS, FAT and ATAPI. Any other name is silently ignored.
 
 FAT partitions need fat95 resident, or HANDLER_FAT L:fat95 in
 cfd.prefs. At cold boot an empty slot is detected by a single Gayle

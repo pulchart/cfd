@@ -146,19 +146,19 @@ idstring:
 
 	ifd	DEBUG
 dbg_bs_no_card:
-	dc.b	"[CFD] boot: no PCMCIA card -> skip autoboot",13,10,0
+	dc.b	"[CFD] boot: no PCMCIA card -> skip autoboot",LF,0
 dbg_bs_open:
-	dc.b	"[CFD] boot: open ptable.library ...",13,10,0
+	dc.b	"[CFD] boot: open ptable.library ...",LF,0
 dbg_bs_preload:
-	dc.b	"[CFD] boot: ptable.library already resident",13,10,0
+	dc.b	"[CFD] boot: ptable.library already resident",LF,0
 dbg_bs_initres:
-	dc.b	"[CFD] boot: ptable.library not preloaded, InitResident()...",13,10,0
+	dc.b	"[CFD] boot: ptable.library not preloaded, InitResident()...",LF,0
 dbg_bs_noires:
-	dc.b	"[CFD] boot: ptable.library not in ROM list - skip autoboot",13,10,0
+	dc.b	"[CFD] boot: ptable.library not in ROM list - skip autoboot",LF,0
 dbg_bs_initfail:
-	dc.b	"[CFD] boot: ptable.library InitResident failed",13,10,0
+	dc.b	"[CFD] boot: ptable.library InitResident failed",LF,0
 dbg_bs_scan:
-	dc.b	"[CFD] boot: BootScanPartitions(compactflash.device,0)",13,10,0
+	dc.b	"[CFD] boot: BootScanPartitions(compactflash.device,0)",LF,0
 	even
 	endc
 
