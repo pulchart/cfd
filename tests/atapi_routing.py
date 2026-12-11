@@ -148,10 +148,12 @@ class Rig:
         self.mem.w16(UNIT + eq["CFU_OpenFlags"], 4)  # compat: reset through card.resource
         self.cis = b""
         self.late = {}
+        self.devtype = None
         r = self
 
         def copytuple():
             buf, code, size = r.cpu.r_reg(8), r.cpu.r_reg(1) & 0xFF, r.cpu.r_reg(0) & 0xFFFF
+            r.note(("CopyTuple", code))
             if r.late.get(code, 0):  # not readable yet
                 r.late[code] -= 1
                 r.note(("CopyTuple miss", code))
@@ -167,9 +169,10 @@ class Rig:
         def devicetuple():
             t = r.mem.r_block(r.cpu.r_reg(8), 3)
             st = r.cpu.r_reg(9)
+            typ = r.devtype if r.devtype is not None else (t[2] >> 4 if t[1] else 0)
             r.mem.w32(st, 0x800)
             r.mem.w32(st + 4, 250)
-            r.mem.w8(st + 8, t[2] >> 4 if t[1] else 0)
+            r.mem.w8(st + 8, typ)
             r.d0(st)
 
         self.hook(CARD, eq["CopyTuple"], copytuple)
@@ -225,10 +228,13 @@ class Rig:
         st = self.m.execute(4000000)
         assert self.m.was_exit(st), label + " did not settle"
 
-    def insert(self, cis, on, late=None):
+    def insert(self, cis, on, late=None, devtype=None):
+        """devtype: what DeviceTuple reports, when card.resource differs from
+        the raw CIS bytes"""
         self.cis = cis
         self.trace = []
         self.late = dict(late or {})
+        self.devtype = devtype
         self.mem.w_block(ATTR, bytes(2048))
         for i, b in enumerate(cis):
             self.mem.w8(ATTR + 2 * i, b)
@@ -274,7 +280,8 @@ TS16G = (
     + H("1b 06 03 01 21 b5 1e 4d")
     + H("14 00 ff")
 )
-# the PCMCIA CD-ROM I2, byte for byte from its own -cis dump
+# the PCMCIA CD-ROM I2, byte for byte from its own -cis dump (raw CIS:
+# DEVICE type 0)
 I2 = (
     H("01 03 00 00 ff 15 14 04 01")
     + b"PCMCIA\0CD-ROM\0I2\0\xff"
@@ -312,8 +319,8 @@ CASES = [
     # name,           cis,         on, route,              b15
     ("TS16G off", TS16G, 0, ["_t_cis_gate_end"], 0),
     ("TS16G on", TS16G, 1, ["_t_cis_gate_end"], 0),
-    ("I2 on", I2, 1, ["IDENTIFY PACKET", "_t_identify_failed"], 1),
-    ("I2 off", I2, 0, ["_OptReportRefused", "ReleaseCard", "_t_check"], 1),
+    ("I2 raw on", I2, 1, ["IDENTIFY PACKET", "_t_identify_failed"], 1),
+    ("I2 raw off", I2, 0, ["_OptReportRefused", "ReleaseCard", "_t_check"], 1),
     ("FUNCID only on", FUNCID_ONLY, 1, ["IDENTIFY PACKET", "_t_identify_failed"], 1),
     ("FUNCE only on", FUNCE_ONLY, 1, ["_t_cis_gate_end"], 0),
     ("LAN on", LAN, 1, ["ReleaseCard", "_t_check"], 2),
@@ -348,8 +355,8 @@ with tempfile.TemporaryDirectory() as t:
                 ).stdout
             )
             check(name + ": pcmciacheck gate agrees", tool == ata, str(tool))
-            if name == "I2 on":
-                check("I2: NULL DEVICE retried ten times", waits == 10, str(waits))
+            if name == "I2 raw on":
+                check("I2 raw: NULL DEVICE retried ten times", waits == 10, str(waits))
         # a FUNCE whose data would run past the CIS the tool reads is not read
         edge = (
             H("01 03 d0 00 ff")
@@ -382,6 +389,19 @@ with tempfile.TemporaryDirectory() as t:
         check("late FUNCE: retried until readable", misses == 4, str(misses))
         check("late FUNCE: ATA route, no IDENTIFY PACKET", tr == ["_t_cis_gate_end"], str(tr))
         check("late FUNCE: byte 15", b15 == 0, str(b15))
+        # the I2 as card.resource reports it on hardware: DeviceTuple says
+        # 0x0D although the raw dump gives type 0, so the drive reaches the
+        # wiring check through the FUNCE give-up, not through FUNCID
+        for on, route in (
+            (1, ["IDENTIFY PACKET", "_t_identify_failed"]),
+            (0, ["_OptReportRefused", "ReleaseCard", "_t_check"]),
+        ):
+            tr, waits, b15 = r.insert(I2, on, devtype=0x0D)
+            reads = r.trace.count(("CopyTuple", 0x22))
+            check(f"I2 DEVICE 0x0D, ATAPI {on}: FUNCE tried ten times", reads == 10, str(reads))
+            check(f"I2 DEVICE 0x0D, ATAPI {on}: no DEVICE wait", waits == 0, str(waits))
+            check(f"I2 DEVICE 0x0D, ATAPI {on}: route", tr == route, str(tr))
+            check(f"I2 DEVICE 0x0D, ATAPI {on}: byte 15", b15 == 1, str(b15))
         # a refused drive, a real removal, then a CF
         r.insert(I2, 0)
         r.trace = []
