@@ -6,20 +6,20 @@
 
 # Release version: YYYYMMDD package date + optional in-progress suffix
 # (-dev). Empty suffix for a final release.
-RELEASE_DATE = 20261127
-VERSION_SUFFIX =
+RELEASE_DATE = 20261211
+VERSION_SUFFIX = -dev
 
 # compactflash.device version
 CFD_MAJOR = 3
-CFD_MINOR = 0
-CFD_VERSION_SUFFIX =
-CFD_DATE = 27.11.2026
+CFD_MINOR = 1
+CFD_VERSION_SUFFIX = -dev
+CFD_DATE = 11.12.2026
 
 # compactflash.automount version (optional boot/automount module)
 AUTOMOUNT_MAJOR = 2
-AUTOMOUNT_MINOR = 1
-AUTOMOUNT_VERSION_SUFFIX =
-AUTOMOUNT_DATE = 27.11.2026
+AUTOMOUNT_MINOR = 2
+AUTOMOUNT_VERSION_SUFFIX = -dev
+AUTOMOUNT_DATE = 11.12.2026
 
 # Tool-specific versions
 CFINFO_MAJOR = 1
