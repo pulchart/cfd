@@ -480,7 +480,7 @@ A filesystem registered for DosType `CD01`, as a ROM-resident one is, mounts the
 
 Support covers read-only data CD/DVD with 2048-byte sectors after DOS starts. Empty drives remain attached; polling detects medium changes. Raw SCSI commands pass through. Booting from the drive, audio playback and recording are outside this release.
 
-With ptable.library 2.3, automount publishes one whole-medium `CD0` entry with DosType `CD01`, read by whichever handler binds to it. Recognising the filesystem on the medium is that handler's job, not the publisher's. See [ATAPI configuration](docs/automount.md#cd-and-dvd).
+With ptable.library 3.1, automount publishes one whole-medium `CD0` entry with DosType `CD01`, read by whichever handler binds to it. Recognising the filesystem on the medium is that handler's job, not the publisher's. See [ATAPI configuration](docs/automount.md#cd-and-dvd).
 
 `make ATAPI=0` omits ATAPI support. Full builds with mount `FLAGS 8` report the identity, capacity or failed identify stage: 1 configuration/access, 2 drive selection, 3 IDENTIFY DRQ, 4 IDENTIFY validation, 5 INQUIRY. `ATAPI_TRACE=1` adds the first 16 CIS bytes and taskfile byte/lane/word reads. Trace never probes other configurations.
 
