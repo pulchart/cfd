@@ -398,7 +398,7 @@ def identify_test(image, cpu, word, inqtype=5, removable=True, actual=36, capaci
         h.close()
 
 
-def sense_test(image, cpu, auto, key, actual, limit):
+def sense_test(image, cpu, auto, key, actual, limit, response=0x70):
     h = Harness(image, cpu)
     sense = 0x47001
     calls = []
@@ -418,15 +418,18 @@ def sense_test(image, cpu, auto, key, actual, limit):
 
         def internal():
             calls.append(3)
-            h.mem.w_block(UNIT + E["CFU_OptData"], bytes([0x70, 0, key]) + bytes(15))
+            h.mem.w_block(UNIT + E["CFU_OptData"], bytes([response, 0, key]) + bytes(15))
             h.mem.w32(UNIT + E["CFU_OptReq"] + 8, actual)
             h.ret()
 
         h.trap("_OptRaw", raw)
         h.trap("_OptInternal", internal)
         assert h.call("_OptPacket", {8: REQ}) == 45
-        copied = min(actual, limit) if auto and actual >= 14 else 0
+        copied = min(actual, limit) if auto else 0
         assert h.mem.r16(REQ + 28) == copied, (auto, key, actual, limit, h.mem.r16(REQ + 28))
+        assert (
+            bytes(h.mem.r_block(sense, copied)) == (bytes([response, 0, key]) + bytes(15))[:copied]
+        )
         assert h.mem.r8(sense - 1) == 0xCC and h.mem.r8(sense + copied) == 0xCC
         assert h.mem.r8(REQ + 21) == 2 and h.mem.r32(REQ + 8) == 17 and h.mem.r16(REQ + 18) == 10
         assert calls == ([3] if auto else [])
@@ -842,10 +845,13 @@ def main():
                 identify_test(image, cpu, 0x8580, t, rem, actual, cap)
                 n += 1
             for auto in (False, True):
-                for actual in (0, 13, 14, 18):
+                for actual in (0, 8, 13, 14, 18):
                     for limit in (0, 1, 14, 18):
                         sense_test(image, cpu, auto, 6, actual, limit)
                         n += 1
+            for limit in (0, 1, 8, 18):
+                sense_test(image, cpu, True, 6, 8, limit, response=0x72)
+                n += 1
             for busy, removed in ((False, False), (True, False), (False, True)):
                 deadline_test(image, cpu, busy, removed)
                 n += 1

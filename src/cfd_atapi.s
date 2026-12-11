@@ -954,7 +954,7 @@ _op_valid:
 	tst.l	d0
 	bne.w	_op_result
 	cmp.l	#14,CFU_OptReq+SCSI_Actual(a3)
-	blo.w	_op_result
+	blo.s	_op_sensecopy		;short replies still belong to the caller
 ;-- Only current fixed-format sense authorizes a retry. Preserve other
 ;   response formats for the caller without decoding them as fixed format.
 	move.b	CFU_OptData(a3),d0
