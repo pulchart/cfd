@@ -11,7 +11,7 @@ Generated from the docstrings and `integration/scenarios.yaml` by `tests/list_te
 | `mountcfg.py` | gated | cfd.prefs keys to the MountCfg, override rows and UNMOUNT list. |
 | `rom_hunks.py` | gated | Device, automount and bundled ptable modules assemble to one CODE hunk. |
 
-### FS-UAE integration scenarios
+### Integration scenarios
 
 Run by `make test-integration` from `integration/scenarios.yaml`; [integration/README.md](integration/README.md) describes the suite. `planned` scenarios are not implemented yet.
 

@@ -13,7 +13,6 @@
 #   mountlist  a CF0 mountlist written to OUT: under this name
 #   layout     card layout: mbr (default, one FAT16 partition), rdb, mbr_mix, gpt_mix,
 #              big (FAT32 past 4 GB), sram (an empty SRAM card)
-#   controller the FS-UAE PCMCIA controller: scide (default) or scsram
 #   other_card true: a second card, inserted after OUT:swap while the card is out
 #   steps      fragment names, in order
 #   checks     the check set in scenarios.py
@@ -231,7 +230,6 @@ scenarios:
   sram:
     doc: "an SRAM card is refused at the CIS gate and nothing mounts"
     layout: sram
-    controller: scsram
     steps: [start, snap]
     checks: sram
   big:

@@ -34,15 +34,15 @@ os:
       rdb_release_out: FFS 40 refuses ACTION_DIE (209), so the FFS partition cannot be unmounted
   aros:
     setpatch: false
-    cpu: 68040-NOMMU
+    cpu: "68040"
     copy: dd
     prefs: {STACK_FAT: "65536"}
   apolloos:
     setpatch: false
-    cpu: 68040-NOMMU
+    cpu: "68040"
     copy: dd
     prefs: {STACK_FAT: "65536"}
 # work: build/integration
-# fsuae: fs-uae
+# winuae: winuae
 # wait: 10
 # limit: 180

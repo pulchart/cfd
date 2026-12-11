@@ -1,6 +1,6 @@
 # Integration tests
 
-compactflash.device, ptable.library and fat95 on an emulated PCMCIA IDE card in FS-UAE, under the OS of an [amiga-fsuae](https://github.com/pulchart/container-amiga-fsuae) image: AROS, ApolloOS, and AmigaOS 3.1 and 3.2.3 from local images.
+compactflash.device, ptable.library and fat95 on an emulated PCMCIA IDE card in WinUAE, under the OS of an amiga-winuae image ([container-amiga-fsuae](https://github.com/pulchart/container-amiga-fsuae)): AROS, ApolloOS, and AmigaOS 3.1 and 3.2.3 from local images.
 
 ## Running
 
@@ -24,12 +24,12 @@ With `GH_TOKEN` set, run.py takes fat95, lsfsres and dd from the package of the 
 | Key | Content |
 |---|---|
 | `setpatch` | `false` when the OS has no SetPatch |
-| `cpu` | FS-UAE CPU, default `68020` |
-| `model` | FS-UAE Amiga model, default `A1200`, and the image's `<model>.rom` beside `AMIGA_KICKSTART` |
+| `cpu` | CPU, `68000`, `68020` (default) or `68040` |
+| `model` | Amiga model, `A1200` (default) or `A600`, and the image's `<model>.rom` beside `AMIGA_KICKSTART` |
 | `tier` | `68000`: the 68000 builds of the driver, ptable.library, fat95 and PFS3 |
 | `prefs` | `cfd.prefs` keys on top of the base set, under a scenario's own |
 | `copy` | command that moves files between `OUT:` and the card, default `Copy` |
-| `fsuae` | extra FS-UAE lines, default none |
+| `uae` | extra WinUAE `.uae` lines, default none |
 | `skip` | scenarios this OS does not run, each with the reason the report prints |
 
 Builds, by default from this repository's `dist/` and from releases fetched into `build/deps` with their SHA-256 checked:
@@ -45,7 +45,7 @@ Optional parameters:
 | Key | Default | Meaning |
 |---|---|---|
 | `work` | `build/integration` | directory for the runs |
-| `fsuae` | `fs-uae` | FS-UAE binary |
+| `winuae` | `winuae` | WinUAE binary |
 | `wait` | `10` | seconds the guest waits for the automount |
 | `limit` | `180` | seconds before a scenario counts as hung |
 
@@ -78,7 +78,7 @@ Optional parameters:
 | `pull_io` | the card leaves while a 32 MB file is written to CF0, then `swap`'s checks |
 | `swap_loop` | repeated swaps: the free memory after them (`Avail TOTAL FLUSH`) is within 1 KB of the free memory before |
 | `swap_other` | while the slot is empty the host puts another card in place: CF0 shows the other card's payload and a written file lands on it |
-| `sram` | an SRAM card (`scsram`) is refused at the CIS gate and nothing mounts |
+| `sram` | an SRAM card is refused at the CIS gate and nothing mounts |
 | `big` | a 5 GB card whose FAT32 partition starts past 4 GB mounts, reads and writes |
 
 ## Phases
@@ -88,20 +88,20 @@ Optional parameters:
 4. Boot: the Startup-Sequence runs the steps; the guest writes its findings to `OUT:`.
 5. Checks: on `OUT:`, the serial log (`FLAGS 8`) and the card image.
 
-FS-UAE is started a second time when it exits or the guest has not begun its steps within 60 seconds.
+WinUAE is started a second time when it exits or the guest has not begun its steps within 60 seconds.
 
 ## Emulation
 
-- FS-UAE options: controller `scide`, `uae_pcmcia = true`.
+- WinUAE options: `pcmcia=true`, the card as a `hardfile2` on controller `ide0_pcmciaide` with `pcmciaide_rom_file=:ENABLED`, the SRAM card as `pcmciasram_rom_file`. `HOME` and `WINUAE_INI` point into the run directory.
 - Fast RAM at most 4 MB: 8 MB Zorro II overlaps the PCMCIA window and card.resource does not start.
 - `HANDLER_FAT` in `cfd.prefs`; without it FAT partitions are published but not mounted.
-- `cardout` and `cardin` take the card out of the slot and put it back through uaelib function 120 of the images' FS-UAE (see the amiga-fsuae images). The card stays out until `cardin`. On an FS-UAE without it they fail.
+- `cardout` and `cardin` take the card out of the slot and put it back through uaelib function 120. The card stays out until `cardin`. On an emulator without it they fail.
 - `noreq` turns requesters off for the shell, so a missing volume fails a step instead of blocking the run.
-- AROS `Copy` to and from the FS-UAE host directory (`OUT:`) fails; the AROS and ApolloOS profiles set `copy: dd`.
+- AROS `Copy` to and from the host directory (`OUT:`) fails; the AROS and ApolloOS profiles set `copy: dd`.
 
 ## Not covered
 
-- An FFS partition torn down after a real removal on AmigaOS 3.1. FFS 40 refuses `ACTION_DIE` (209) and keeps the partition, so `swap_partial`, `rdb_in_use` and `rdb_release_out` are skipped there. On AROS and ApolloOS, `rdb_swap`, `swap_partial`, `rdb_in_use` and `rdb_release_out` need an FFS handler that clears `dn_Task` when it accepts `ACTION_DIE` (aros-development-team/AROS#2390, ApolloTeam-dev/ApolloOS#163), which the amiga-fsuae images bring.
+- An FFS partition torn down after a real removal on AmigaOS 3.1. FFS 40 refuses `ACTION_DIE` (209) and keeps the partition, so `swap_partial`, `rdb_in_use` and `rdb_release_out` are skipped there. On AROS and ApolloOS, `rdb_swap`, `swap_partial`, `rdb_in_use` and `rdb_release_out` need an FFS handler that clears `dn_Task` when it accepts `ACTION_DIE` (aros-development-team/AROS#2390, ApolloTeam-dev/ApolloOS#163), which the amiga-winuae images bring.
 - An FFS file held open across a removal on AmigaOS 3.2.3. FFS 47 accepts `ACTION_DIE` with a file open and exits, so the partition is unmounted and the open handle dies with its handler; `rdb_in_use` and `rdb_release_out` are skipped there.
 - CIS routing: UAE generates its own card CIS.
 - SFS.

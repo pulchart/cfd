@@ -176,17 +176,17 @@ $(wordlist 2,$(words $(GOALS)),$(GOALS)):
 	@:
 endif
 
-# FS-UAE integration suite: the guest tools built in TOOLCHAIN_IMAGE, then
-# tests/integration/run.py in the amiga-fsuae image of each OS in IT_OS, side
+# Integration suite: the guest tools built in TOOLCHAIN_IMAGE, then
+# tests/integration/run.py in the amiga-winuae image of each OS in IT_OS, side
 # by side, each into IT_WORK/<os>.log, printed when all are done. Needs the driver set built (make). IT_WORK is the run
 # directory, IT passes options to run.py (IT="--scenario swap").
 IT_OS ?= 3.2.3-a1200 3.1-a1200 3.2.3-a600 3.1-a600 aros apolloos
-IT_IMAGE_3.2.3-a1200 = localhost/amiga-fsuae-amigaos:3.2.3
-IT_IMAGE_3.1-a1200 = localhost/amiga-fsuae-amigaos:3.1
-IT_IMAGE_3.2.3-a600 = localhost/amiga-fsuae-amigaos:3.2.3
-IT_IMAGE_3.1-a600 = localhost/amiga-fsuae-amigaos:3.1
-IT_IMAGE_aros = ghcr.io/pulchart/amiga-fsuae-aros:latest
-IT_IMAGE_apolloos = ghcr.io/pulchart/amiga-fsuae-apolloos:latest
+IT_IMAGE_3.2.3-a1200 = localhost/amiga-winuae-amigaos:3.2.3
+IT_IMAGE_3.1-a1200 = localhost/amiga-winuae-amigaos:3.1
+IT_IMAGE_3.2.3-a600 = localhost/amiga-winuae-amigaos:3.2.3
+IT_IMAGE_3.1-a600 = localhost/amiga-winuae-amigaos:3.1
+IT_IMAGE_aros = ghcr.io/pulchart/amiga-winuae-aros:latest
+IT_IMAGE_apolloos = ghcr.io/pulchart/amiga-winuae-apolloos:latest
 IT_WORK := build/integration/$(shell date +%Y%m%d-%H%M%S)
 .PHONY: test-integration
 test-integration:
@@ -644,9 +644,9 @@ lint:
 	$(Q)ruff format --check $$(git ls-files '*.py')
 	$(Q)yamllint -s $$(git ls-files '*.yaml' '*.yml')
 
-# FS-UAE integration suite: runs outside the toolchain image, see above.
+# Integration suite: runs outside the toolchain image, see above.
 test-integration:
-	@echo "make test-integration runs the amiga-fsuae images, call it outside the toolchain image" >&2; exit 1
+	@echo "make test-integration runs the amiga-winuae images, call it outside the toolchain image" >&2; exit 1
 
 # Clean build artifacts
 clean:
