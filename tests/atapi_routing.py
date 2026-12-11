@@ -147,10 +147,16 @@ class Rig:
         self.mem.w32(UNIT + eq["CFU_AttrPtr"], ATTR)
         self.mem.w16(UNIT + eq["CFU_OpenFlags"], 4)  # compat: reset through card.resource
         self.cis = b""
+        self.late = {}
         r = self
 
         def copytuple():
             buf, code, size = r.cpu.r_reg(8), r.cpu.r_reg(1) & 0xFF, r.cpu.r_reg(0) & 0xFFFF
+            if r.late.get(code, 0):  # not readable yet
+                r.late[code] -= 1
+                r.note(("CopyTuple miss", code))
+                r.d0(0)
+                return
             for c, t in tuples(r.cis):
                 if c == code:
                     r.mem.w_block(buf, bytes(t[:size]))
@@ -219,9 +225,10 @@ class Rig:
         st = self.m.execute(4000000)
         assert self.m.was_exit(st), label + " did not settle"
 
-    def insert(self, cis, on):
+    def insert(self, cis, on, late=None):
         self.cis = cis
         self.trace = []
+        self.late = dict(late or {})
         self.mem.w_block(ATTR, bytes(2048))
         for i, b in enumerate(cis):
             self.mem.w8(ATTR + 2 * i, b)
@@ -232,7 +239,7 @@ class Rig:
         waits = t[t.index("5V") :].count("Wait40") if "5V" in t else -1
         self.go("_OptConfig", a0=CFG)
         b15 = self.mem.r8(CFG + 3)
-        return [x for x in t if x not in ("Wait40", "5V")], waits, b15
+        return [x for x in t if x not in ("Wait40", "5V") and not isinstance(x, tuple)], waits, b15
 
     def close(self):
         self.m.cleanup()
@@ -368,6 +375,21 @@ with tempfile.TemporaryDirectory() as t:
         check("I2 then TS16G: route", tr == ["_t_cis_gate_end"], str(tr))
         check("I2 then TS16G: byte 15", b15 == 0, str(b15))
         check("I2 then TS16G: judged cleared", r.mem.r8(UNIT + eq["CFU_OptJudged"]) == 0)
+        # a FUNCE that becomes readable only after several reads keeps the
+        # card on the ATA path: the gate retries, PACKET is never sent
+        tr, _, b15 = r.insert(TS16G, 1, late={0x22: 4})
+        misses = r.trace.count(("CopyTuple miss", 0x22))
+        check("late FUNCE: retried until readable", misses == 4, str(misses))
+        check("late FUNCE: ATA route, no IDENTIFY PACKET", tr == ["_t_cis_gate_end"], str(tr))
+        check("late FUNCE: byte 15", b15 == 0, str(b15))
+        # a refused drive, a real removal, then a CF
+        r.insert(I2, 0)
+        r.trace = []
+        r.go("_t_disown")
+        tr, _, b15 = r.insert(TS16G, 0)
+        check("I2, removal, TS16G: route", tr == ["_t_cis_gate_end"], str(tr))
+        check("I2, removal, TS16G: nothing turned away", r.mem.r8(UNIT + eq["CFU_OptRefused"]) == 0)
+        check("I2, removal, TS16G: byte 15", b15 == 0, str(b15))
         # removal forgets the judgement even though the walk's bases stay
         r.insert(I2, 0)
         r.trace = []

@@ -23,6 +23,11 @@ NEED = (
     "CFU_OptRefused",
     "CFU_Optical",
     "CFU_DriveSize",
+    "CFU_IDEAddr",
+    "CFU_PLength",
+    "CFU_OptChanged",
+    "CFU_CardHandle",
+    "CAH_CardFlags",
 )
 
 
@@ -94,6 +99,11 @@ def run(image, eq, on, seen, optical, refused, size):
         mem.w8(UNIT + eq["CFU_Optical"], optical)
         mem.w8(UNIT + eq["CFU_OptRefused"], refused)
         mem.w32(UNIT + eq["CFU_DriveSize"], size)
+        # what a working card carries; a reprobe that leaves it alone keeps it
+        mem.w32(UNIT + eq["CFU_IDEAddr"], 0xA20000)
+        mem.w16(UNIT + eq["CFU_PLength"], 0x1234)
+        mem.w8(UNIT + eq["CFU_OptChanged"], 0x5A)
+        mem.w8(UNIT + eq["CFU_CardHandle"] + eq["CAH_CardFlags"], 0x21)
         for r in range(15):
             cpu.w_reg(r, 0x88880000 + r)
         cpu.w_reg(11, UNIT)
@@ -106,7 +116,13 @@ def run(image, eq, on, seen, optical, refused, size):
             mem.r8(UNIT + eq["CFU_OptRefused"]),
             mem.r32(UNIT + eq["CFU_DriveSize"]),
         )
-        return trace, state
+        kept = (
+            mem.r32(UNIT + eq["CFU_IDEAddr"]) == 0xA20000
+            and mem.r16(UNIT + eq["CFU_PLength"]) == 0x1234
+            and mem.r8(UNIT + eq["CFU_OptChanged"]) == 0x5A
+            and mem.r8(UNIT + eq["CFU_CardHandle"] + eq["CAH_CardFlags"]) == 0x21
+        )
+        return trace, state, kept
     finally:
         m.cleanup()
 
@@ -142,9 +158,11 @@ def check(name, cond, detail=""):
 with tempfile.TemporaryDirectory() as t:
     image, eq = build(Path(t))
     for name, on, seen, opt, ref, size, want, after in CASES:
-        tr, state = run(image, eq, on, seen, opt, ref, size)
+        tr, state, kept = run(image, eq, on, seen, opt, ref, size)
         check(name, tr == want, str(tr))
         check(name + ": state", state == after, str(tuple(hex(x) for x in state)))
+        if want == ["_t_check"]:
+            check(name + ": unit and handle untouched", kept)
 print(
     f"{len(bad)} reprobe check(s) failed" if bad else "the setting cycles only what it governs",
     file=sys.stderr,
