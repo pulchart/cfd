@@ -1793,10 +1793,13 @@ static void HexDumpTuple(int data_off, UBYTE link)
 }
 
 /* --------------------------------------------------------------------
- * CIS configuration: the option register and every configuration entry
- * the card offers, read from the tuple layouts.
+ * ATAPI eligibility. Deliberately a second implementation of what
+ * compactflash.device decides, written from the tuple layouts rather
+ * than shared with the driver, so a disagreement between the two is a
+ * real finding instead of the same code agreeing with itself.
  */
 #define ATAPI_CISMAX   512
+#define ATAPI_BUS_NS   720      /* _opt_wiring in src/cfd_atapi_wiring.i */
 #define ATAPI_MAXENT   8        /* entries reported; cards offer two or three */
 #define ATAPI_MAXRANGE 16       /* TPCE_IO describes at most 16 ranges */
 
@@ -1815,9 +1818,12 @@ struct AtapiEntry {
 };
 
 struct AtapiScan {
+    int   ata_disk;             /* declares the IDE disk interface: an ATA card */
     int   cfg_last;             /* TPCC_LAST, highest index the card offers */
     int   cfg_mask;             /* TPCC_RMSK, which registers the card has */
     UWORD cfg_base;
+    UWORD io_base;
+    UWORD ctl_base;
     struct AtapiEntry ent[ATAPI_MAXENT];
     int   nent;
     int   parsed;               /* the chain reached a proper END */
@@ -1935,13 +1941,31 @@ static int AtapiEntry(int data, int next, int cfg_last, int *iface_state,
     return 1;
 }
 
+/* What the driver binds: eight registers of taskfile and two of device
+ * control, at whatever addresses the card declares them. */
+static int AtapiEntryDrivable(const struct AtapiEntry *e, UWORD *io, UWORD *ctl)
+{
+    int k;
+    UWORD io_base = 0, ctl_base = 0;
+
+    if (!e->iface_io || !e->io16) return 0;   /* words on the data port */
+    for (k = 0; k < e->nranges; ++k) {
+        if (e->regs[k] >= 8) { if (!io_base) io_base = e->addr[k]; }
+        else if (e->regs[k] == 2) { if (!ctl_base) ctl_base = e->addr[k]; }
+    }
+    if (!io_base || !ctl_base) return 0;
+    *io = io_base; *ctl = ctl_base;
+    return 1;
+}
+
 static void AtapiScanRaw(struct AtapiScan *s)
 {
     int pos = 0, code, link, data, next, iface_state = -1;
 
+    s->ata_disk = 0;
     s->cfg_last = -1;
     s->cfg_mask = 0;
-    s->cfg_base = 0;
+    s->cfg_base = s->io_base = s->ctl_base = 0;
     s->nent = 0;
     s->parsed = 0;
     s->bad_entry = 0;
@@ -1957,6 +1981,14 @@ static void AtapiScanRaw(struct AtapiScan *s)
         next = data + link;
         if (next > ATAPI_CISMAX) return;
 
+        if (code == CISTPL_FUNCID) {
+            /* A card presenting itself as a fixed disk over IDE is an ATA
+             * card. The driver's own gate reads the same two tuples. */
+            if (link >= 1 && CisByte(data) == 0x04) s->ata_disk |= 1;
+        } else if (code == CISTPL_FUNCE) {
+            if (link >= 2 && CisByte(data) == 0x01 && CisByte(data + 1) == 0x01)
+                s->ata_disk |= 2;
+        }
         if (code == CISTPL_CONFIG && s->cfg_base == 0) {
             int cur, rasz, rmsz, mask;
             ULONG base;
@@ -1972,13 +2004,19 @@ static void AtapiScanRaw(struct AtapiScan *s)
             s->cfg_mask = mask;
             if (!(mask & 1)) return;             /* no option register to write */
             s->cfg_base = (UWORD)base;
-        } else if (code == CISTPL_CFTABLE_ENTRY && s->cfg_base != 0) {
+        } else if (code == CISTPL_CFTABLE_ENTRY && s->cfg_base != 0
+                   && !(s->io_base && s->ctl_base)) {
             struct AtapiEntry e;
+            UWORD io_base = 0, ctl_base = 0;
             if (!AtapiEntry(data, next, s->cfg_last, &iface_state, &e)) {
                 s->bad_entry = 1;
                 return;
             }
             if (s->nent < ATAPI_MAXENT) s->ent[s->nent++] = e;
+            /* the driver's own choice today: the first entry it can drive */
+            if (s->io_base == 0 && AtapiEntryDrivable(&e, &io_base, &ctl_base)) {
+                s->io_base = io_base; s->ctl_base = ctl_base;
+            }
         }
         pos = next;
     }
@@ -1989,14 +2027,15 @@ static void AtapiScanRaw(struct AtapiScan *s)
 static void AtapiScanCIS(struct AtapiScan *s)
 {
     AtapiScanRaw(s);
-    if (s->parsed || s->bad_entry) return;
-    s->cfg_base = 0;
+    if (s->parsed) return;
+    s->io_base = s->ctl_base = 0;
+    if (!s->bad_entry) s->cfg_base = 0;     /* keep the entries read so far */
 }
 
 /* What the card offers, entry by entry. */
 static void AtapiReportEntries(const struct AtapiScan *s)
 {
-    int i, k;
+    int i, k, found = 0;
 
     if (!s->cfg_base) {
         pout("CIS config: none, the card declares no option register\n");
@@ -2010,7 +2049,10 @@ static void AtapiReportEntries(const struct AtapiScan *s)
     }
     for (i = 0; i < s->nent; ++i) {
         const struct AtapiEntry *e = &s->ent[i];
-        pout("   entry %-2d %-9s %-7s", (int)e->index,
+        UWORD io = 0, ctl = 0;
+        int driven = !found && AtapiEntryDrivable(e, &io, &ctl);
+        if (driven) found = 1;
+        pout("%s entry %-2d %-9s %-7s", driven ? "->" : "  ", (int)e->index,
              e->is_default ? "(default)" : "",
              e->iface_io ? "I/O" : "not I/O");
         if (e->iface_io && !e->has_io)
@@ -2025,18 +2067,38 @@ static void AtapiReportEntries(const struct AtapiScan *s)
     }
 }
 
-static void ReportConfig(void)
+static void ReportAtapi(void)
 {
     struct AtapiScan s;
 
     AtapiScanCIS(&s);
     pout("\n");
     if (!s.parsed && !s.bad_entry) {
-        pout("CIS config: does not parse\n");
+        pout("ATAPI unsupported by compactflash.device.\n");
+        pout("  (CIS does not parse)\n");
+        return;
+    }
+    if (s.ata_disk) {           /* FUNCID, the extension, or both */
+        pout("ATAPI: not an ATAPI card.\n");
         return;
     }
     AtapiReportEntries(&s);
-    if (s.bad_entry) pout("  the next entry does not parse; CIS read stops there\n");
+    if (s.bad_entry) {
+        pout("  the next entry does not parse; CIS read stops there\n");
+        pout("ATAPI unsupported by compactflash.device.\n");
+        pout("  (CIS does not parse)\n");
+        return;
+    }
+    if (s.cfg_base && s.io_base && s.ctl_base) {
+        pout("ATAPI supported by compactflash.device.\n");
+        pout("  (COR 0x%03X, taskfile 0x%03X, control 0x%03X, driven at"
+             " %dns)\n", (unsigned)s.cfg_base, (unsigned)s.io_base,
+             (unsigned)s.ctl_base, ATAPI_BUS_NS);
+        return;
+    }
+    pout("ATAPI unsupported by compactflash.device.\n");
+    pout("  (no entry with an option register, eight taskfile registers"
+         " and two of control)\n");
 }
 
 /*
@@ -2076,7 +2138,7 @@ int DumpCIS(int speed_ns)
     page_begin();
     pout("CIS read at Gayle PCMCIA timing %s%s\n",
            GayleSpeedLabel(want), speed_ns ? " (override)" : "");
-    ReportConfig();             /* the summary first, the tuples below */
+    ReportAtapi();              /* the summary first, the tuples below */
     pout("\nCIS dump (read from PCMCIA attribute memory at 0x%08lX):\n",
            (ULONG)PCMCIA_ATTR);
     pout("\n");
@@ -2217,7 +2279,7 @@ int main(int argc, char **argv)
         pout("               -r sets the runs per mode (%d..%d, default %d).\n",
              STAB_RUNS_MIN, STAB_RUNS_MAX, STAB_RUNS_DEFAULT);
         pout("\n");
-        pout("  -cis [speed] Dump PCMCIA CIS tuples and configuration entries, then exit.\n");
+        pout("  -cis [speed] Dump PCMCIA CIS tuples and ATAPI eligibility, then exit.\n");
         pout("               Optional speed = 100|150|250|720 overrides Gayle PCMCIA\n");
         pout("               memory timing for the scan (default: 720).\n");
         page_end();

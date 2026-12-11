@@ -52,6 +52,15 @@ Options:
   CFInfo: any key continues, Q stops. Redirected to a file it scrolls without
   pausing, e.g. `pcmciacheck -cis >RAM:cis.txt`.
 
+  It ends with one line saying whether `compactflash.device` can drive the
+  card, and one giving the register bases that decided it. A card announcing
+  itself as a fixed disk over IDE is an ATA card, so there is no ATAPI verdict
+  to give and the report says only that. The verdict covers the adapter, not
+  the drive behind it: `IDENTIFY PACKET` and a CD/DVD `INQUIRY` settle that
+  afterwards and this tool performs neither, so a supported adapter carrying
+  something other than a data CD or DVD still fails, and a serial debug build
+  names the stage it failed at.
+
 Examples:
 
 **Read-only testing (safe):**
