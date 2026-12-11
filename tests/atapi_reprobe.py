@@ -1,0 +1,152 @@
+#!/usr/bin/env python3
+"""a changed ATAPI setting cycles only an optical unit or a drive we turned
+away. A card the ATA gate took keeps working: no matcher, no ReleaseCard, no
+client notification. Drives the real _OptReprobe with the setting moved
+both ways.
+Run: python3 tests/atapi_reprobe.py
+"""
+
+import re, subprocess, sys, tempfile
+from pathlib import Path
+from amitools.binfmt.BinFmt import BinFmt
+from amitools.binfmt.Relocate import Relocate
+from amitools.vamos.machine import Machine
+from toolchain import PTABLE_SRC, ROOT, VASM
+
+BASE, UNIT, DEV, EXEC, CARD, STACK = 0x10000, 0x100000, 0x140000, 0x280000, 0x2C0000, 0x300000
+OWNCARD, RELEASECARD = 6, 12
+NEED = (
+    "CFD_ExecBase",
+    "CFD_CardBase",
+    "CFD_AtapiOn",
+    "CFU_OptOnSeen",
+    "CFU_OptRefused",
+    "CFU_Optical",
+    "CFU_DriveSize",
+)
+
+
+def build(tmp):
+    obj = tmp / "cfd"
+    lst = tmp / "cfd.lst"
+    subprocess.run(
+        [
+            VASM,
+            "-quiet",
+            "-Fhunkexe",
+            "-m68000",
+            "-DATAPI=1",
+            "-DDEBUG=1",
+            "-I",
+            str(PTABLE_SRC),
+            "-L",
+            str(lst),
+            "-o",
+            str(obj),
+            "src/cfd.s",
+        ],
+        cwd=ROOT,
+        check=True,
+    )
+    eq = {}
+    for line in lst.read_text(errors="replace").splitlines():
+        m = re.match(r"^([A-Za-z_][A-Za-z0-9_]*)\s+E:([0-9A-Fa-f]{8})\s*$", line)
+        if m:
+            eq[m.group(1)] = int(m.group(2), 16)
+    for n in NEED:
+        assert n in eq, "missing equate " + n
+    return BinFmt().load_image(str(obj)), eq
+
+
+def run(image, eq, on, seen, optical, refused, size):
+    m = Machine.from_name("68000", ram_size=8192)
+    try:
+        cpu, mem = m.get_cpu(), m.get_mem()
+        mem.w_block(BASE, bytes(Relocate(image).relocate_one_block(BASE)))
+        syms = {
+            s.name.decode(): BASE + s.offset
+            for s in image.get_segments()[0].get_symtab().get_symbols()
+        }
+        mem.w32(DEV + eq["CFD_ExecBase"], EXEC)
+        mem.w32(DEV + eq["CFD_CardBase"], CARD)
+        trace = []
+
+        def trap(addr, fn):
+            t = m.get_traps().alloc(lambda op, pc, f=fn: f())
+            mem.w16(addr, 0xA000 | t)
+            mem.w16(addr + 2, 0x4E75)
+
+        trap(CARD - RELEASECARD, lambda: trace.append("ReleaseCard"))
+        trap(CARD - OWNCARD, lambda: (trace.append("OwnCard"), cpu.w_reg(0, 0)))
+        for lvo in (132, 138, 324):  # Forbid, Permit, Signal
+            trap(EXEC - lvo, lambda: None)
+        for name in (
+            "NotifyClients",
+            "_MountAgentSignal",
+            "_OptMatchCIS",
+            "_OptTimerStop",
+            "_t_identify",
+            "_t_check",
+        ):
+            trap(syms[name], lambda n=name: (trace.append(n), cpu.w_reg(0, 0)))
+        mem.w8(DEV + eq["CFD_AtapiOn"], on)
+        mem.w8(UNIT + eq["CFU_OptOnSeen"], seen)
+        mem.w8(UNIT + eq["CFU_Optical"], optical)
+        mem.w8(UNIT + eq["CFU_OptRefused"], refused)
+        mem.w32(UNIT + eq["CFU_DriveSize"], size)
+        for r in range(15):
+            cpu.w_reg(r, 0x88880000 + r)
+        cpu.w_reg(11, UNIT)
+        cpu.w_reg(12, DEV)
+        m.prepare(syms["_OptReprobe"], STACK)
+        assert m.was_exit(m.execute(400000)), "reprobe did not return"
+        state = (
+            mem.r8(UNIT + eq["CFU_OptOnSeen"]),
+            mem.r8(UNIT + eq["CFU_Optical"]),
+            mem.r8(UNIT + eq["CFU_OptRefused"]),
+            mem.r32(UNIT + eq["CFU_DriveSize"]),
+        )
+        return trace, state
+    finally:
+        m.cleanup()
+
+
+CYCLE = [
+    "NotifyClients",
+    "_MountAgentSignal",
+    "_OptTimerStop",
+    "ReleaseCard",
+    "OwnCard",
+    "_t_identify",
+]
+CASES = [
+    # name,                         on,seen,optical,refused,size,    trace,       state after
+    ("live ATA card, setting 0->1", 1, 0, 0, 0, 0x1DCF000, ["_t_check"], (1, 0, 0, 0x1DCF000)),
+    ("live ATA card, setting 1->0", 0, 1, 0, 0, 0x1DCF000, ["_t_check"], (0, 0, 0, 0x1DCF000)),
+    ("empty slot, setting 0->1", 1, 0, 0, 0, 0, ["_t_check"], (1, 0, 0, 0)),
+    ("optical unit, setting 1->0", 0, 1, 0xFF, 0, 0x48000, CYCLE, (0, 0, 0, 0)),
+    ("optical, empty tray, 1->0", 0, 1, 0xFF, 0, 0, CYCLE, (0, 0, 0, 0)),
+    ("drive turned away, 0->1", 1, 0, 0, 0xFF, 0, CYCLE, (1, 0, 0, 0)),
+    ("optical unit, no real change", 1, 1, 0xFF, 0, 0x48000, ["_t_check"], (1, 0xFF, 0, 0x48000)),
+]
+
+bad = []
+
+
+def check(name, cond, detail=""):
+    print(f"  {name:46} {'ok ' if cond else 'FAIL'} {detail}")
+    if not cond:
+        bad.append(name)
+
+
+with tempfile.TemporaryDirectory() as t:
+    image, eq = build(Path(t))
+    for name, on, seen, opt, ref, size, want, after in CASES:
+        tr, state = run(image, eq, on, seen, opt, ref, size)
+        check(name, tr == want, str(tr))
+        check(name + ": state", state == after, str(tuple(hex(x) for x in state)))
+print(
+    f"{len(bad)} reprobe check(s) failed" if bad else "the setting cycles only what it governs",
+    file=sys.stderr,
+)
+sys.exit(1 if bad else 0)

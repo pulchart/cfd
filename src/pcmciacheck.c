@@ -1818,7 +1818,6 @@ struct AtapiEntry {
 };
 
 struct AtapiScan {
-    int   ata_disk;             /* declares the IDE disk interface: an ATA card */
     int   cfg_last;             /* TPCC_LAST, highest index the card offers */
     int   cfg_mask;             /* TPCC_RMSK, which registers the card has */
     UWORD cfg_base;
@@ -1958,11 +1957,45 @@ static int AtapiEntryDrivable(const struct AtapiEntry *e, UWORD *io, UWORD *ctl)
     return 1;
 }
 
+/*
+ * The driver's ATA CIS gate on one read: DEVICE type 0x0D or 0x05, else
+ * FUNCID 0x04 when DEVICE is missing or NULL; then the first FUNCE must
+ * declare the IDE disk interface. 1 = the driver takes the card as a disk
+ * and never weighs it as a drive.
+ */
+static int AtaGate(void)
+{
+    int pos = 0, code, link, data, dev = -1, fid = -1, fe_type = -1, fe_if = -1;
+
+    while (pos + 1 < ATAPI_CISMAX) {
+        code = CisByte(pos);
+        if (code == 0xFF) break;
+        if (code == 0x00) { pos++; continue; }
+        link = CisByte(pos + 1);
+        if (link == 0xFF) break;
+        data = pos + 2;
+        if (data + link > ATAPI_CISMAX) break;  /* runs past the CIS read */
+        if (code == CISTPL_DEVICE && dev < 0) {
+            dev = link >= 1 ? CisByte(data) >> 4 : 0;
+        } else if (code == CISTPL_FUNCID && fid < 0) {
+            fid = link >= 1 ? CisByte(data) : 0;
+        } else if (code == CISTPL_FUNCE && fe_type < 0) {
+            fe_type = link >= 1 ? CisByte(data) : 0;
+            fe_if = link >= 2 ? CisByte(data + 1) : 0;
+        }
+        pos = data + link;
+    }
+    if (dev != 0x0D && dev != 0x05) {
+        if (dev > 0) return 0;
+        if (fid != 0x04) return 0;
+    }
+    return fe_type == 1 && fe_if == 1;
+}
+
 static void AtapiScanRaw(struct AtapiScan *s)
 {
     int pos = 0, code, link, data, next, iface_state = -1;
 
-    s->ata_disk = 0;
     s->cfg_last = -1;
     s->cfg_mask = 0;
     s->cfg_base = s->io_base = s->ctl_base = 0;
@@ -1981,14 +2014,6 @@ static void AtapiScanRaw(struct AtapiScan *s)
         next = data + link;
         if (next > ATAPI_CISMAX) return;
 
-        if (code == CISTPL_FUNCID) {
-            /* A card presenting itself as a fixed disk over IDE is an ATA
-             * card. The driver's own gate reads the same two tuples. */
-            if (link >= 1 && CisByte(data) == 0x04) s->ata_disk |= 1;
-        } else if (code == CISTPL_FUNCE) {
-            if (link >= 2 && CisByte(data) == 0x01 && CisByte(data + 1) == 0x01)
-                s->ata_disk |= 2;
-        }
         if (code == CISTPL_CONFIG && s->cfg_base == 0) {
             int cur, rasz, rmsz, mask;
             ULONG base;
@@ -2071,15 +2096,16 @@ static void ReportAtapi(void)
 {
     struct AtapiScan s;
 
-    AtapiScanCIS(&s);
     pout("\n");
+    if (AtaGate()) {
+        pout("ATAPI: no verdict, the ATA CIS gate of a default build takes\n");
+        pout("  this card as a disk (predicted from one CIS read).\n");
+        return;
+    }
+    AtapiScanCIS(&s);
     if (!s.parsed && !s.bad_entry) {
         pout("ATAPI unsupported by compactflash.device.\n");
         pout("  (CIS does not parse)\n");
-        return;
-    }
-    if (s.ata_disk) {           /* FUNCID, the extension, or both */
-        pout("ATAPI: not an ATAPI card.\n");
         return;
     }
     AtapiReportEntries(&s);

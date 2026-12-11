@@ -101,8 +101,8 @@ class Harness:
 
 def cis_tests(image, cpu):
     """The verdict comes from the shape of the entry and the setting. A name is
-    shown, never matched, and an address is whatever the card declares; what
-    still sends a card to the ATA gate is an entry we cannot drive."""
+    shown, never matched, and an address is whatever the card declares; an
+    entry we cannot drive releases a card the ATA gate already refused."""
     n = 0
     # 9/16/23 start the three VERS_1 strings, 31 is the register base, 41 and 44
     # the range addresses of the first entry. The card offers three entries, so a

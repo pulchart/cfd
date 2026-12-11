@@ -245,4 +245,4 @@ The Amiga Gayle chip controls PCMCIA timing via register $DAB000, bits 2-3:
 
 ## ATAPI
 
-With compactflash.device 4.0, CFInfo reports the running driver's `ATAPI` setting and, unless the card announces itself as an ATA disk, whether its wiring is one the driver drives. Supported wiring also says whether a CD/DVD drive was identified there. The query answers without a ready medium.
+With compactflash.device 4.0, CFInfo reports the running driver's `ATAPI` setting and, unless the ATA CIS gate took the card, whether its wiring is one the driver drives. Supported wiring also says whether a CD/DVD drive was identified there. The query answers without a ready medium.

@@ -161,7 +161,7 @@ def atapi(image, cpu_name, routine, count, bs, mode):
         m.cleanup()
 
 
-def config(image, cpu_name, length, null, optical=True):
+def config(image, cpu_name, length, null, optical=True, judged=False):
     m, syms = machine(image, cpu_name)
     try:
         cpu, mem = m.get_cpu(), m.get_mem()
@@ -174,6 +174,8 @@ def config(image, cpu_name, length, null, optical=True):
         mem.w16(UNIT + E["CFU_MultiSizeRW"], 256)
         mem.w8(UNIT + E["CFU_ReceiveMode"], 3)
         mem.w8(UNIT + E["CFU_WriteMode"], 2)
+        if judged:
+            mem.w8(UNIT + E["CFU_OptJudged"], 0xFF)  # the ATA gate refused it
         for r in range(16):
             cpu.w_reg(r, 0x1200 + r)
         cpu.w_reg(10, CMD)
@@ -185,8 +187,9 @@ def config(image, cpu_name, length, null, optical=True):
         assert m.was_exit(st)
         size = 16 if optical else 12
         n = 0 if null else min(length, size)
-        # 12 legacy bytes, then: not bound, no medium, ATAPI off, and wiring
-        # 2 because this fixture declares no IDE disk interface
+        # 12 legacy bytes, then: not bound, no medium, ATAPI off, and byte 15:
+        # 0 when no card was weighed as a drive, 2 when one was and the
+        # fixture has no wiring we drive
         payload = struct.pack(
             ">HBBHHHBB",
             size,
@@ -197,7 +200,7 @@ def config(image, cpu_name, length, null, optical=True):
             256,
             3,
             2,
-        ) + bytes.fromhex("00 00 00 02")
+        ) + bytes([0, 0, 0, 2 if judged else 0])
         assert bytes(mem.r_block(BUF, n)) == payload[:n]
         assert bytes(mem.r_block(BUF + n, 64 - n)) == b"\xa5" * (64 - n)
         assert bytes(mem.r_block(BUF - 16, 16)) == b"\xa5" * 16
@@ -258,9 +261,10 @@ def main():
                         n += 1
                 for length in (*range(18), 64):
                     for null in (False, True):
-                        config(image, cpu, length, null)
+                        for judged in (False, True):
+                            config(image, cpu, length, null, judged=judged)
                 rows.append(
-                    dict(cpu=cpu, flavor=flavor, atapi_cases=n, config_cases=38, passed=True)
+                    dict(cpu=cpu, flavor=flavor, atapi_cases=n, config_cases=76, passed=True)
                 )
                 # Keep the config contract covered when ATAPI support is omitted.
                 flags.remove("-DATAPI=1")

@@ -167,7 +167,6 @@ _OptWalkCIS:
 	clr.b	CFU_OptIface(a3)
 	clr.b	CFU_OptOddLane(a3)
 	clr.b	CFU_OptCfgLast(a3)
-	clr.b	CFU_OptAtaDisk(a3)
 	moveq.l	#0,d1
 _owc_tuple:
 	cmp.l	#OPT_CISMAX,d1
@@ -194,10 +193,6 @@ _owc_tuple:
 	beq.w	_owc_config
 	cmp.w	#CISTPL_CFTABLE,d7
 	beq.w	_owc_cftable
-	cmp.w	#CISTPL_FUNCID,d7
-	beq.w	_owc_funcid
-	cmp.w	#$22,d7			;CISTPL_FUNCE, the function extension
-	beq.w	_owc_funce
 _owc_next:
 	move.l	d5,d1
 	bra.w	_owc_tuple
@@ -385,30 +380,6 @@ _owc_skip:
 	clr.w	CFU_OptCtlBase(a3)
 	bra.w	_owc_next
 
-;-- a card announcing a fixed disk over IDE is an ATA card, and the tools say
-;   so rather than weighing it against wiring it was never offering
-_owc_funcid:
-	tst.w	d6
-	beq.w	_owc_next
-	bsr	_OptCisByte		;d1 addresses the function code
-	cmp.b	#4,d0
-	bne.w	_owc_next
-	bset	#0,CFU_OptAtaDisk(a3)
-	bra.w	_owc_next
-_owc_funce:
-	cmp.w	#2,d6
-	blo.w	_owc_next
-	bsr	_OptCisByte
-	cmp.b	#1,d0			;TPLFE_TYPE 1 = disk interface
-	bne.w	_owc_next
-	move.l	d1,d4
-	addq.l	#1,d4
-	bsr	_OptCisByteAt
-	cmp.b	#1,d0			;interface 1 = IDE
-	bne.w	_owc_next
-	bset	#1,CFU_OptAtaDisk(a3)
-	bra.w	_owc_next
-
 _owc_done:
 	moveq.l	#1,d0
 	bra.s	_owc_out
@@ -421,13 +392,15 @@ _owc_out:
 	movem.l	(sp)+,d1-d7/a0-a2
 	rts
 
-; Decide what this card is. No card register is written on this path.
-; Out: d0 = 0 not ours, so the ATA gate decides; 1 wiring we drive and ATAPI
-;      is switched on; -1 wiring we drive but ATAPI is off, which releases the
-;      card with no optical register written so another driver can own it.
+; Decide whether a card the ATA gate refused is a drive. No card register is
+; written on this path.
+; Out: d0 = 0 no wiring we drive, the card is released; 1 wiring we drive and
+;      ATAPI is switched on; -1 wiring we drive but ATAPI is off, which releases
+;      the card with no optical register written so another driver can own it.
 _OptMatchCIS:
 	movem.l	d1-d2/a0-a1,-(sp)
 	bsr	_OptTakePending		;keep the unit's view of the setting current
+	st	CFU_OptJudged(a3)
 	clr.l	CFU_OptWiring(a3)
 	bsr	_OptWalkCIS
 	tst.l	d0
@@ -437,7 +410,7 @@ _OptMatchCIS:
 	tst.w	CFU_OptIoBase(a3)
 	beq.s	_omc_none
 	tst.w	CFU_OptCtlBase(a3)
-	beq.s	_omc_none		;nothing to drive: leave it to ATA
+	beq.s	_omc_none		;nothing to drive
 	tst.b	CFD_AtapiOn(a4)
 	beq.s	_omc_disabled
 	lea	_opt_wiring(pc),a1
@@ -656,17 +629,8 @@ _OptReprobe:
 	tst.b	CFU_Optical(a3)
 	bne.s	_orp_card		;a live optical unit: cycle it
 	tst.b	CFU_OptRefused(a3)
-	bne.s	_orp_card		;a drive we turned away is still in there:
-					;take it back, since its CIS cannot be
-					;read again until the card is owned
-	tst.l	CFU_DriveSize(a3)
-	beq.w	_t_check		;nothing here and nothing turned away, so
-					;nothing to do. Cycling the handle on an
-					;empty slot would cost the insertion the
-					;next attach depends on.
-	bsr	_OptMatchCIS		;an identified card is working: only an
-	tst.l	d0			;optical one may be cycled under it
-	beq.w	_t_check
+	beq.w	_t_check		;an ATA card, an empty slot or a card we
+					;cannot drive: the setting changes nothing
 _orp_card:
 	clr.b	CFU_OptRefused(a3)
 	clr.b	CFU_Optical(a3)
@@ -1349,6 +1313,9 @@ _ocf_bound:
 	moveq.l	#1,d0
 _ocf_set:
 	move.b	d0,(a0)+		;14: the setting
+	moveq.l	#0,d0
+	tst.b	CFU_OptJudged(a3)
+	beq.s	_ocf_wire		;the ATA gate took it, or no card
 	moveq.l	#1,d0
 	tst.w	CFU_OptCfgBase(a3)
 	beq.s	_ocf_notours
@@ -1357,12 +1324,9 @@ _ocf_set:
 	tst.w	CFU_OptCtlBase(a3)
 	bne.s	_ocf_wire
 _ocf_notours:
-	moveq.l	#2,d0			;an entry we cannot drive, whatever it is
-	tst.b	CFU_OptAtaDisk(a3)
-	beq.s	_ocf_wire		;either tuple announcing a disk is enough:
-	moveq.l	#0,d0			;a card may carry FUNCE without FUNCID
+	moveq.l	#2,d0			;an entry we cannot drive
 _ocf_wire:
-	move.b	d0,(a0)+		;15: 0 none, 1 supported, 2 unsupported
+	move.b	d0,(a0)+		;15: 0 not judged, 1 supported, 2 unsupported
 	move.l	(sp)+,d0
 	rts
 

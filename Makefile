@@ -634,7 +634,7 @@ checksums: $(DRIVER_TARGETS) $(LIBRARY_TARGETS) $(TARGET_CFINFO) $(TARGET_PCMCIA
 TEST_SUITES = ata_contracts config_loader mountcfg rom_hunks
 TEST_SUITES += atapi block_io atapi_attention ata_equivalence atapi_cis atapi_match \
                atapi_parity atapi_toggle atapi_policy atapi_ownership startup_ownership \
-               atapi_config_loader media_change atapi_rom
+               atapi_config_loader media_change atapi_rom atapi_routing atapi_reprobe
 .PHONY: test check-test-deps test-list-update lint test-integration $(IT_TOOLS)
 check-test-deps:
 	$(Q)CFD_PTABLE="$(PTABLE)" python3 tests/deps.py

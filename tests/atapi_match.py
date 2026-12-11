@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
-"""the matcher has three answers. Wiring we drive with the setting off
-is released untouched so another driver can own the card; wiring we do not
-drive is left to the ATA gate; and the name on the card gates nothing at all.
+"""the matcher weighs a card the ATA gate refused and has three answers.
+Wiring we drive with the setting off is released untouched so another driver
+can own the card; wiring we do not drive is released; and the name on the
+card gates nothing at all.
 Field offsets come from the assembler's own symbol listing.
 Run: python3 tests/atapi_match.py
 """

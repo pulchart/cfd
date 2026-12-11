@@ -18,6 +18,7 @@ PRELUDE = r"""
 #include <stdio.h>
 #include <string.h>
 typedef unsigned char UBYTE; typedef unsigned short UWORD; typedef unsigned long ULONG;
+#define CISTPL_DEVICE 0x01
 #define CISTPL_VERS_1 0x15
 #define CISTPL_CONFIG 0x1a
 #define CISTPL_CFTABLE_ENTRY 0x1b
@@ -32,8 +33,8 @@ int main(int argc,char**argv){
   while(scanf("%2s",line)==1){ unsigned v; sscanf(line,"%x",&v); CIS_IMAGE[n*2]=(UBYTE)v; n++; }
   CIS_LEN=n;
   AtapiScanCIS(&s);
-  printf("{\"ata\":%d,\"parsed\":%d,\"cfg\":%u,\"io\":%u,\"ctl\":%u}\n",
-         s.ata_disk,s.parsed,
+  printf("{\"parsed\":%d,\"cfg\":%u,\"io\":%u,\"ctl\":%u}\n",
+         s.parsed,
          (unsigned)s.cfg_base,(unsigned)s.io_base,(unsigned)s.ctl_base);
   return 0;
 }
@@ -102,7 +103,6 @@ def run_asm(image, eq, cis):
         m.prepare(syms["_OptWalkCIS"], STACK)
         assert m.was_exit(m.execute(4000000)), "walker did not return"
         return dict(
-            ata=mem.r8(UNIT + eq["CFU_OptAtaDisk"]),
             parsed=1 if cpu.r_reg(0) else 0,
             cfg=mem.r16(UNIT + eq["CFU_OptCfgBase"]),
             io=mem.r16(UNIT + eq["CFU_OptIoBase"]),
@@ -179,20 +179,18 @@ CARDS = {
     + cft(indx=2)
     + END,
     "real": DEVICE + I2 + config() + cft() + END,
-    # a CF card announces a fixed disk over IDE; there is no ATAPI to report
+    # CF cards offer the primary IDE wiring; the walk reads it like any other
     "ata-disk-card": DEVICE
     + tpl(0x21, bytes([0x04, 0x00]))
     + tpl(0x22, bytes([0x01, 0x01]))
     + config(0x200)
-    + cft(ranges=((0x1F0, 7), (0x3F0, 1)))
+    + cft(ranges=((0x1F0, 7), (0x3F6, 1)))
     + END,
-    # a card may carry the extension without a FUNCID, which is what the CF in
-    # the slot does; either tuple is enough to say this is not an ATAPI card
     "ata-funce-only": DEVICE
     + tpl(0x22, bytes([0x02, 0x0C]))
     + tpl(0x22, bytes([0x01, 0x01]))
     + config(0x200)
-    + cft(ranges=((0x1F0, 7), (0x3F0, 1)))
+    + cft(ranges=((0x1F0, 7), (0x3F6, 1)))
     + END,
     # the card in the slot, byte for byte from its own -cis dump: a second
     # version tuple and a NO_LINK follow the entries
@@ -253,7 +251,6 @@ def lint_side_effects():
     return hits
 
 
-atacheck = []
 bad = []
 side = lint_side_effects()
 for h in side:
@@ -272,26 +269,16 @@ with tempfile.TemporaryDirectory() as t:
                 check=True,
             ).stdout
         )
-        if name == "ata-disk-card":
-            atacheck.append(c["ata"] == 3)
-        elif name == "ata-funce-only":
-            atacheck.append(c["ata"] == 2)
-        elif name == "real":
-            atacheck.append(c["ata"] == 0)
         a = run_asm(image, eq, cis)
         if not a["parsed"]:
             a["cfg"] = a["io"] = a["ctl"] = 0
-            a["ata"] = 0
         if not c["parsed"]:
             c["cfg"] = c["io"] = c["ctl"] = 0
-            c["ata"] = 0
         same = a == c
         print(f"  {name:20} {'agree   ' if same else 'DISAGREE'} driver={a}")
         if not same:
             print(f"  {'':20}          tool  ={c}")
             bad.append(name)
-if not all(atacheck) or len(atacheck) != 3:
-    bad.append("ATA disk card not distinguished from an ATAPI candidate")
 print(
     f"{len(CARDS) - len(bad)}/{len(CARDS)} cards read the same by driver and tool"
     f"{'' if not side else '; %d argument(s) with a side effect in a libc macro' % len(side)}",

@@ -801,7 +801,7 @@ CFU_OptStage		rs.b	1		;identify stage for failure reports
 CFU_OptCfgIndex		rs.b	1		;configuration index of that entry
 CFU_OptCfgLast		rs.b	1		;TPCC_LAST, highest index the card offers
 CFU_OptOnSeen		rs.b	1		;the setting this unit last acted on
-CFU_OptAtaDisk		rs.b	1		;bit 0 FUNCID fixed disk, bit 1 FUNCE IDE
+CFU_OptJudged		rs.b	1		;the ATAPI wiring check ran on this card
 CFU_OptRefused		rs.b	1		;a drive was released for want of the
 						;setting and is still sitting in the slot
 CFU_OptIface		rs.b	1		;nonzero = DEFAULT entry uses I/O;
@@ -2640,7 +2640,8 @@ _t_do:
 ;                    | yes
 ;                    v
 ;            +------------------+
-;            | Reset, Voltage   |
+;            | Reset, HBA setup,|
+;            | Voltage          |
 ;            +------------------+
 ;                    |
 ;                    v
@@ -2650,7 +2651,7 @@ _t_do:
 ;            |                  |
 ;            +------------------+
 ;             |              |
-;     0x0D /  |              | NULL/absent
+;     0x0D /  |              | NULL, or no DEVICE tuple
 ;     0x05    |              v
 ;     skips   |   +------------------+
 ;     FUNCID  |   | FUNCID == 0x04 ? |---- no
@@ -2660,10 +2661,10 @@ _t_do:
 ;            +------------------+
 ;            | FUNCEXT IDE ?    |---- absent / malformed / non-IDE
 ;            | (10x retry)      |     ------------> REJECT
-;            +------------------+              (..RESULT: reject
-;                    | yes                       -> ReleaseCard,
-;                    v                            no IDE register
-;             ..RESULT: accept                    touch)
+;            +------------------+
+;                    | yes
+;                    v
+;             ..RESULT: accept
 ;
 ;     A REJECT reads the gate again after 40 ms, for up to
 ;     1 s: the card may report READY before its CIS is valid.
@@ -2686,16 +2687,17 @@ _t_do:
 ;                    |
 ;                    v
 ;            +------------------+
-;            | IDENTIFY DEVICE  |
-;            +------------------+
+;            | IDENTIFY DEVICE  |   (IDENTIFY PACKET DEVICE when
+;            +------------------+    DRQ never sets)
 ;                    |
 ;                    v
 ;             d0 = 1 ATA -----> ACCEPT  (NotifyClients)
 ;             d0 = 0 timeout -> _t_identify_failed (ReleaseCard)
 ;             d0 = 2 ATAPI ---> _t_identify_failed (ReleaseCard)
 ;
-; === the optical decision runs BEFORE the ATA gate above, on CIS
-;     attribute-memory reads only, and has three answers, not two ===
+; === REJECT is where the ATAPI decision runs (ATAPI builds): only a card
+;     the gate still refuses after 1 s is weighed as a drive, on
+;     attribute-memory reads alone, with three answers ===
 ;
 ;            +------------------+
 ;            | Walk CIS to END  |   (length bytes only; tuples may sit
@@ -2704,9 +2706,9 @@ _t_do:
 ;                    |                bounding its index yet)
 ;                    v
 ;            +------------------+
-;            | an entry we can  |---- no ----> not a candidate: the ATA
-;            | drive? option    |              gate above decides, as it
-;            | register, 8 + 2  |              does for any other card
+;            | an entry we can  |---- no ----> ..RESULT: reject
+;            | drive? option    |              -> ReleaseCard, no IDE
+;            | register, 8 + 2  |              register touch
 ;            | registers, 16bit |
 ;            +------------------+
 ;                    | yes
@@ -2729,11 +2731,11 @@ _t_do:
 ;     on either gets no optical setup; one we accept has its COR written,
 ;     then its taskfile and control registers, before IDENTIFY PACKET.
 ;
-;     This does NOT recognise every ATAPI device. Only the wiring above is
-;     measured, and a card declaring anything else is indistinguishable
-;     here from an ordinary ATA card, so it goes to the ATA gate rather
-;     than being released. The release path is for drives we could drive
-;     and were told not to.
+;     The ATA gate has priority: a card whose CIS claims an IDE disk goes
+;     to IDENTIFY DEVICE, even an ATAPI adapter that says so, and is then
+;     released on the ATAPI signature. Changing the ATAPI setting later
+;     cycles only an optical unit or a drive we turned away, never a card
+;     the ATA gate took.
 ;
 ;     Reset, HBA setup and voltage are shared PCMCIA bring-up and run
 ;     before any CIS read at all: the card has to have power before its
@@ -2834,19 +2836,7 @@ _t_i2:
 	bsr	_OptDumpAttr
 	endc
 	clr.b	CFU_Optical(a3)
-	bsr	_OptMatchCIS
-	tst.l	d0
-	beq.s	_t_regular_cis		;not ours: let the ATA gate decide
-	bmi.s	_t_optical_refused
-	bsr	_OptIdentify
-	tst.l	d0
-	beq.w	_t_identify_failed
-	bra.w	_t_iok
-_t_optical_refused:
-	st	CFU_OptRefused(a3)	;remember it, so a setting arriving later
-	bsr	_OptReportRefused	;can take this card back without having to
-	bra.w	_t_ibreak		;ask the slot what is in it
-_t_regular_cis:
+	clr.b	CFU_OptJudged(a3)	;the ATA gate decides first
 	endc
 
 	; After a reset the card may report READY before its CIS is
@@ -3029,8 +3019,25 @@ _t_cis_reject:
 	bra.w	_t_cis_again
 _t_cis_giveup:
 	bsr	_StopDeadline
+	ifd	ATAPI
+	bsr	_OptMatchCIS		;only a card the ATA gate refused
+	tst.l	d0
+	bmi.s	_t_optical_refused
+	bne.s	_t_optical_probe
+	endc
 	DBGMSG	dbg_cis_gate_reject
 	bra.w	_t_ibreak
+	ifd	ATAPI
+_t_optical_probe:
+	bsr	_OptIdentify
+	tst.l	d0
+	beq.w	_t_identify_failed
+	bra.w	_t_iok
+_t_optical_refused:
+	st	CFU_OptRefused(a3)	;remember it, so a setting arriving later
+	bsr	_OptReportRefused	;can take this card back without having to
+	bra.w	_t_ibreak		;ask the slot what is in it
+	endc
 
 _t_cis_gate_end:
 	bsr	_StopDeadline
@@ -3287,6 +3294,7 @@ _t_disown:
 	clr.b	CFU_Optical(a3)
 	clr.b	CFU_OptChanged(a3)
 	clr.b	CFU_OptRefused(a3)	;whatever we turned away has left the slot
+	clr.b	CFU_OptJudged(a3)
 	endc
 	clr.l	CFU_DriveSize(a3)
 	clr.w	CFU_PLength(a3)

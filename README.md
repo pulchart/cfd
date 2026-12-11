@@ -308,19 +308,19 @@ Decision flow:
 ```mermaid
 flowchart TD
     Own["Socket ours?<br/>BeginCardAccess"] --> Start["Card reset<br/>voltage"]
-    Own -->|no| Reject
+    Own -->|no| Reject["REJECT<br/>ReleaseCard"]
     Start --> Ident["CISTPL_DEVICE type 0x0D/0x05?<br/>(else CISTPL_FUNCID 0x04)"]
     Ident -->|no| Again["1 s passed?"]
     Ident --> FuncExt["CISTPL_FUNCEXT<br/>Disk Interface = IDE?<br/>10x retry"]
     FuncExt -->|no| Again
     Again -->|"no: wait 40 ms"| Ident
-    Again -->|yes| Reject["REJECT<br/>ReleaseCard"]
     FuncExt --> CfgAddr["CISTPL_CONFIG addr<br/>10x retry<br/>fallback 0x200"]
-    CfgAddr -->|out of range| Reject
     CfgAddr --> Identify["IDENTIFY DEVICE"]
+    CfgAddr -->|out of range| Reject2["REJECT<br/>ReleaseCard"]
+    Again -->|yes| Atapi["ATAPI decision, see below<br/>(REJECT without ATAPI)"]
 ```
 
-A card can report READY after the reset before its CIS is valid, so no tuple is found or tuples read only partly. A rejected gate is therefore read again every 40 ms, and the card is released only when it is still rejected 1 s after the gate started.
+A card can report READY after the reset before its CIS is valid, so no tuple is found or tuples read only partly. A rejected gate is therefore read again every 40 ms, and only a card still rejected 1 s after the gate started goes on to the ATAPI decision below, or is released when the driver is built without ATAPI.
 
 **Stage 2 - ATA classification, after the CCR and IDE registers are set up:**
 
@@ -341,20 +341,21 @@ flowchart TD
 
 IDENTIFY ends on DRQ, ERR or DF in the status register, which the driver reads itself after every wake-up. The whole identification has 2 s. A card that turns ready without any of them has dropped the command, as an SD-to-CF adapter does until it is ready itself, and gets it again. Whether the read worked is decided by the data, not by the status. Some cards leave DRQ set after the 512-byte block, and that alone does not reject them.
 
-Cards with supported ATAPI wiring are handled before the ATA gate. That decision reads attribute memory alone and has three outcomes, not two:
+Only a card the ATA gate still refuses after that second is weighed as an ATAPI drive. That decision reads attribute memory alone and has three outcomes, not two:
 
 ```mermaid
 flowchart TD
-    Walk["Walk CIS to END<br/>CONFIG, CFTABLE_ENTRY"] --> Wiring["An entry we can drive?<br/>option register<br/>8 taskfile registers<br/>2 control<br/>16-bit I/O"]
+    Refused["ATA gate: REJECT"] --> Walk["Walk CIS to END<br/>CONFIG, CFTABLE_ENTRY"]
+    Walk --> Wiring["An entry we can drive?<br/>option register<br/>8 taskfile registers<br/>2 control<br/>16-bit I/O"]
     Wiring -->|yes| Setting["ATAPI switched on?"]
     Setting -->|yes| Packet["IDENTIFY PACKET<br/>CD/DVD INQUIRY"]
     Packet -->|passes| Optical["ATAPI drive"]
     Packet -->|fails| Release2["ReleaseCard"]
     Setting -->|no| Release["ReleaseCard<br/>no ATAPI setup"]
-    Wiring -->|no| Ata["ATA CIS gate"]
+    Wiring -->|no| Reject["REJECT<br/>ReleaseCard"]
 ```
 
-The addresses come from the card: the driver configures what the entry declares. What it insists on is the shape, an option register and ranges of eight and two registers over 16-bit I/O, and a card without one passes to the ATA gate. Common reset, HBA setup and 5V precede CIS reads. With ATAPI off, a drivable card is released before any ATAPI register write or PACKET command.
+The addresses come from the card: the driver configures what the entry declares. What it insists on is the shape, an option register and ranges of eight and two registers over 16-bit I/O, and a card without one is released. The ATA gate has priority: a card whose CIS claims an IDE disk goes to `IDENTIFY DEVICE`, even an ATAPI adapter that says so, and is then released on the ATAPI signature. Common reset, HBA setup and 5V precede CIS reads. With ATAPI off, a drivable card is released before any ATAPI register write or PACKET command.
 
 The walk trusts only the length bytes, so tuples may appear in any order, with one restriction: a `CISTPL_CFTABLE_ENTRY` that appears before the `CISTPL_CONFIG` it belongs to is skipped, because nothing bounds its configuration index until that `CONFIG` has been read. No card is known to order them that way, and a card that did would be refused rather than misread.
 
@@ -372,10 +373,11 @@ Serial debug builds report an ATA accept as:
 [CFD] Getting IDE ID ... done (ATA)
 ```
 
-A drive the setting allows logs the identity the card reports, which the driver only shows, and never reaches the ATA gate:
+A drive the setting allows logs the identity the card reports, which the driver only shows, after the ATA gate refused it:
 
 ```text
 [CFD] CIS gate
+[CFD] ..DEVICE: type=0x00 ...
 [CFD] ATAPI allowed: "PCMCIA" "CD-ROM" "I2"
 [CFD] CD/DVD blocks (2048): 0
 [CFD] Card identified OK
@@ -385,6 +387,7 @@ A drive the driver could drive, with the setting off, is released and says so:
 
 ```text
 [CFD] CIS gate
+[CFD] ..DEVICE: type=0x00 ...
 [CFD] ATAPI drive in the slot, the setting is off: card released
 ```
 
@@ -401,7 +404,7 @@ A card with no IDE FUNCEXT and no wiring the driver drives rejects after 1 s of 
 [CFD] ..RESULT: reject -> ReleaseCard
 ```
 
-The ATAPI check runs after power/reset and before the ATA gate. An entry the driver can drive must also be permitted by the `ATAPI` setting, then pass `IDENTIFY PACKET` and CD/DVD `INQUIRY`. Cards declaring no such entry remain unsupported. See [ATAPI status](#atapi-status).
+The ATAPI check runs on a card the ATA gate refused. An entry the driver can drive must also be permitted by the `ATAPI` setting, then pass `IDENTIFY PACKET` and CD/DVD `INQUIRY`. Cards declaring no such entry are released. See [ATAPI status](#atapi-status).
 
 `CISTPL_DEVICE` type values shown in `[CFD] ..DEVICE: type=0x..`:
 
