@@ -559,6 +559,9 @@ CMM_Sizeof		= 24
 
 ;--- the hardware brake ------------------------------------
 
+GAYLE_STATUS	= $da8000
+GAYLE_CCDET	= 6
+
 A_Pb		= $bfe101		;Centronics data register
 
 RSALIGN	macro				;round the rs counter up to a multiple of \1
@@ -598,6 +601,15 @@ CFD_SegList		rs.l	1		;segment list for expunge
 	fail	"CFD fields run into CFD_Unit (cfd_pub.i)"
 	endc
 	rsset	CFD_DosHook+1
+	ifd	ATAPI
+;-- one byte of policy: the worker writes it, the unit task reads it. A byte
+;   needs no snapshot, but a unit still has to know what it last acted on so a
+;   setting that came back unchanged does not tear a mounted medium down
+CFD_AtapiOn		rs.b	1		;1 = ATAPI enabled
+	RSALIGN	2
+CFD_AtapiSpeed		rs.w	1		;Gayle timing for an optical unit in
+						;ns, 0 = the built-in default
+	endc
 CFD_Sizeof		rs.b	0
 
 ;---------------------------------------------------------------------------
@@ -703,7 +715,8 @@ CFU_WatchTimer		rs.w	1		;watchdog timer value
 
 ;--- IDE state ---
 CFU_IDESense		rs.b	1		;IDE sense data
-CFU_unused2		rs.b	1		;reserved
+CFU_IDEAsc		rs.b	1		;ATAPI additional sense code, valid with the
+						;key above when sense was fetched
 CFU_OKInts		rs.l	1		;successful interrupt count
 CFU_FastInts		rs.l	1		;fast interrupt count
 CFU_LostInts		rs.l	1		;lost interrupt count
@@ -772,6 +785,34 @@ CFU_MountDone		rs.l	1		;worker-done signal mask (agent's bit)
 CFU_DelayPort		rs.b	MP_Sizeof	;reply port of CFU_DelayReq
 	RSALIGN	4
 CFU_DelayReq		rs.b	TR_Sizeof	;timer request of Wait40/BusyWait
+CFU_ChangeNum		rs.l	1		;bumped whenever the medium changes
+	ifd	ATAPI
+CFU_OptWiring		rs.l	1		;the ROM wiring row this unit drives
+CFU_OptControl		rs.l	1		;mapped device-control register
+CFU_OptCmd		rs.b	16		;internal CDB
+CFU_OptReq		rs.b	SCSI_Sizeof	;internal SCSICmd
+CFU_OptData		rs.b	36		;inquiry/capacity buffer
+CFU_OptCfgBase		rs.w	1		;configuration register base from CONFIG
+CFU_OptIoBase		rs.w	1		;taskfile base from the chosen entry
+CFU_OptCtlBase		rs.w	1		;device control base from the same entry
+CFU_Optical		rs.b	1		;a CD/DVD answered, independent of media
+CFU_OptChanged		rs.b	1		;latched UNIT ATTENTION
+CFU_OptStage		rs.b	1		;identify stage for failure reports
+CFU_OptCfgIndex		rs.b	1		;configuration index of that entry
+CFU_OptCfgLast		rs.b	1		;TPCC_LAST, highest index the card offers
+CFU_OptOnSeen		rs.b	1		;the setting this unit last acted on
+CFU_OptAtaDisk		rs.b	1		;bit 0 FUNCID fixed disk, bit 1 FUNCE IDE
+CFU_OptRefused		rs.b	1		;a drive was released for want of the
+						;setting and is still sitting in the slot
+CFU_OptIface		rs.b	1		;nonzero = DEFAULT entry uses I/O;
+						;non-default entries may inherit it
+CFU_OptOddLane		rs.b	1		;1 = odd registers only answer through
+						;the window, addressed by the even offset
+						;below them; 0 = the card also speaks 8 bits
+CFU_OptRetry		rs.b	1		;tries spent on the chunk being read
+CFU_OptLooks		rs.b	1		;looks left at a command that says it
+						;is done before it sent anything
+	endc
 
 CFU_Sizeof		rs.b	0
 
@@ -1204,7 +1245,7 @@ bio_tab:
 	dc.w	Unknown-bio_tab
 	dc.w	Unknown-bio_tab
 	dc.w	Unknown-bio_tab
-	dc.w	Unknown-bio_tab		;TD_CHANGENUM
+	dc.w	_ChangeNum-bio_tab	;TD_CHANGENUM
 	dc.w	_ChangeState-bio_tab	;TD_CHANGESTATE
 	dc.w	_ProtStatus-bio_tab	;TD_PROTSTATUS
 	dc.w	Unknown-bio_tab
@@ -1236,6 +1277,7 @@ bio_commands:
 	dc.w	CMD_START
 	dc.w	CMD_FLUSH
 	dc.w	TD_MOTOR
+	dc.w	TD_CHANGENUM
 	dc.w	TD_CHANGESTATE
 	dc.w	TD_PROTSTATUS
 	dc.w	TD_ADDCHANGEINT
@@ -1521,6 +1563,10 @@ _GetGeometry:
 	move.l	d0,(a1)+		;DG_SectorSize
 	move.l	CFU_DriveSize(a3),d0
 	move.l	d0,(a1)+		;DG_TotalSectors
+	ifd	ATAPI
+	tst.b	CFU_Optical(a3)
+	bne.s	_gg_linear
+	endc
 	moveq.l	#0,d0
 	move.w	CFU_ConfigBlock+12(a3),d0
 	beq.s	_gg_linear
@@ -1552,8 +1598,12 @@ _gg_bufmemtype:
 	tst.w	CFU_PLength(a3)
 	ble.s	_gg_devicetype
 
+	ifd	ATAPI
+	moveq.l	#5,d0			;accepted ATAPI class is CD/DVD
+	else
 	moveq.l	#$3f,d0
 	and.b	CFU_ConfigBlock(a3),d0
+	endc
 _gg_devicetype:
 	move.b	d0,(a1)+		;DG_DeviceType
 	move.b	#1,(a1)+		;DG_Flags = DG_REMOVABLE
@@ -1565,6 +1615,16 @@ _gg_end:
 	rts
 
 ;--- Disk inserted? ----------------------------------------
+
+;--- how many times the medium has come or gone -------------
+; A handler that polls this is the only way some filesystems notice a disc
+; they cannot be interrupted about. The counter moves with the notification,
+; so the two can never disagree.
+
+_ChangeNum:
+	move.l	CFU_ChangeNum(a3),IO_Actual(a2)
+	moveq.l	#0,d0
+	rts
 
 _ChangeState:
 	tst.w	CFU_CardReady(a3)
@@ -1590,6 +1650,12 @@ _cs_defer:
 
 _ProtStatus:
 	moveq.l	#0,d0
+	ifd	ATAPI
+	tst.b	CFU_Optical(a3)
+	beq.s	_ops_writable
+	moveq.l	#-1,d0
+_ops_writable:
+	endc
 	move.l	d0,IO_Actual(a2)
 Null:
 	moveq.l	#0,d0
@@ -1655,6 +1721,14 @@ _rc_end:
 _Write:
 	clr.l	IO_Actual(a2)
 _Write64:
+	ifd	ATAPI
+	tst.b	CFU_Optical(a3)
+	beq.s	_ow_ata
+	clr.l	IO_Actual(a2)
+	moveq.l	#TDERR_WRITEPROT,d0
+	rts
+_ow_ata:
+	endc
 	lea	_WB2(pc),a6
 	bra.s	_r_start
 
@@ -1663,6 +1737,10 @@ _Write64:
 _Read:
 	clr.l	IO_Actual(a2)		;CMD_READ: high32 = 0 (32-bit only)
 _Read64:
+	ifd	ATAPI
+	tst.b	CFU_Optical(a3)
+	bne.w	_OptRead64
+	endc
 	lea	_ReadBlocks(pc),a6
 _r_start:
 	move.l	d2,-(sp)
@@ -1737,9 +1815,8 @@ _r_odd:
 ;   IO_Actual is cleared on every path; the per-command byte count is
 ;        reported in SCSI_Actual by the handler itself
 ;
-; With the ATAPI handler compiled in and the unit in ATAPI mode
-; (CFU_PLength > 0) the whole SCSICmd goes to the drive via _Packet and
-; none of the emulation below runs.
+; Optical commands pass through _Packet except the driver-local
+; IDENTIFY ($EC) and GETCONFIG ($ED) queries.
 ;
 _ScsiCmd:
 	move.l	a2,-(sp)
@@ -1756,7 +1833,7 @@ _ScsiCmd:
 	tst.w	CFU_PLength(a3)
 	bgt.s	_sc_atapi
 	endc
-
+_sc_emulated:
 	cmp.w	#6,SCSI_CmdLength(a2)
 	bcs.s	_sc_end
 
@@ -1812,6 +1889,16 @@ _sc_end:
 
 	ifd	ATAPI
 _sc_atapi:
+	cmp.w	#6,SCSI_CmdLength(a2)
+	bne.s	_sc_packet
+	move.l	SCSI_Command(a2),d1
+	beq.s	_sc_packet
+	move.l	d1,a0
+	cmp.b	#CFD_GETCONFIG,(a0)
+	beq.w	_sc_emulated
+	cmp.b	#$ec,(a0)		;cached IDENTIFY, never send ATA opcode as SCSI
+	beq.w	_sc_emulated
+_sc_packet:
 	move.l	a2,a0
 	bsr	_Packet
 	bra.s	_sc_end
@@ -2034,7 +2121,9 @@ _aid_end:
 ;     Offset 10:   CFU_ReceiveMode (read transfer mode: 0=WORD, 1-3=BYTE)
 ;     Offset 11:   CFU_WriteMode (write transfer mode)
 ;     --- v1.37 structure ends here (12 bytes) ---
-;     Future versions may add more fields after offset 12
+;     ATAPI builds append four bytes: 12 = this unit drives the optical
+;     wiring, 13 = an optical unit was identified on it, 14 = the ATAPI
+;     setting, 15 = the wiring in the slot (0 none, 1 supported, 2 not).
 ;
 ; A caller may declare less than struct_size: it then receives that many
 ; bytes, SCSI_Actual reports what was delivered, and nothing is written
@@ -2048,7 +2137,11 @@ _aid_end:
 ;   2. Check struct_size to know what fields are available
 ;   3. Only access fields within struct_size bounds
 ;
-CFD_CONFIG_SIZE	= 12			;current structure size
+	ifd	ATAPI
+CFD_CONFIG_SIZE = 16			;12 legacy, then bound, optical, setting, wiring
+	else
+CFD_CONFIG_SIZE = 12
+	endc
 
 _CFDGetConfig:
 	move.l	SCSI_Length(a2),d1
@@ -2078,6 +2171,9 @@ _cgc_1:
 	move.w	CFU_MultiSizeRW(a3),(a0)+ ;offset 8-9: actual multi
 	move.b	CFU_ReceiveMode(a3),(a0)+ ;offset 10: read mode
 	move.b	CFU_WriteMode(a3),(a0)+	;offset 11: write mode
+	ifd	ATAPI
+	bsr	_OptConfig
+	endc
 	move.l	sp,a0
 _cgc_copy:
 	move.b	(a0)+,(a1)+
@@ -2404,7 +2500,7 @@ _t_1:
 	clr.w	CFU_EventFlags(a3)	;with CFU_IOErr
 	move.b	#CARDF_DELAYOWNERSHIP,CFU_CardHandle+CAH_CardFlags(a3)
 	lea	CFU_CardHandle(a3),a1
-	CALLSAME OwnCard
+	CALLSAME OwnCard	;AROS queues a handle on an empty slot only with DELAYOWNERSHIP
 
 	bsr	_CfdFirst		;the HACK
 	bsr	_SocketOn		;another HACK
@@ -2468,15 +2564,13 @@ _t_s1:
 	bne.w	_t_identify		;card inserted (insert IRQ fired)
 
 ;-- Cold-boot fallback: the insert IRQ may not have arrived
-;   inside the 1s arbitration window. Re-read CCDET; if the
-;   card is still physically present, force identify anyway.
-;   _t_identify itself re-reads CCDET and bails to _t_ibreak
-;   if the slot is empty, so this is safe.
-	lea	CFU_CardHandle(a3),a2
-	move.l	a2,a1
+;   inside the 1s arbitration window. A card still in the slot
+;   goes to _t_identify, which asks card.resource whether the
+;   socket is ours before it touches the card.
+	lea	CFU_CardHandle(a3),a1
 	CALLCARD ReadCardStatus
 	and.b	#CARD_STATUSF_CCDET,d0
-	bne.w	_t_identify		;still present -> identify
+	bne.w	_t_identify
 	bra.s	_t_check
 
 ;- - control loop - - - - - - - - - - - - - - - - - - - - -
@@ -2485,9 +2579,13 @@ _t_wait:
 	move.l	CFU_Signals3(a3),d0
 	CALLEXEC Wait
 _t_check:
-	move.w	#1,CFU_CardReady(a3)
 	bclr	#0,CFU_EventFlags(a3)
-	bne.w	_t_disown		;card removed
+	bne.w	_t_disown		;card removed, which outranks any policy
+	ifd	ATAPI			;change queued against the card that left
+	bclr	#3,CFU_EventFlags(a3)
+	bne.w	_OptReprobe
+	endc
+	move.w	#1,CFU_CardReady(a3)
 
 	move.w	CFU_Flags(a3),d2
 	lsr.w	#1,d2
@@ -2533,6 +2631,14 @@ _t_do:
 ;     accept/reject using CIS attribute-memory reads ONLY
 ;     before the gate accepts. ===
 ;
+;            +------------------+
+;            | socket ours ?    |---- no ----> ReleaseCard
+;            | (BeginCardAccess |
+;            |  before the      |
+;            |  first write)    |
+;            +------------------+
+;                    | yes
+;                    v
 ;            +------------------+
 ;            | Reset, Voltage   |
 ;            +------------------+
@@ -2586,19 +2692,63 @@ _t_do:
 ;                    v
 ;             d0 = 1 ATA -----> ACCEPT  (NotifyClients)
 ;             d0 = 0 timeout -> _t_identify_failed (ReleaseCard)
-;             d0 = 2 ATAPI ---> _t_iatapi          (+atapi build)
-;                            -> _t_identify_failed (-atapi build,
-;                                                   handler not in)
+;             d0 = 2 ATAPI ---> _t_identify_failed (ReleaseCard)
 ;
-; The ATAPI build flag (default 0) compiles in or out the
-; ATAPI handler at _t_iatapi. -atapi releases ATAPI cards
-; classified by IDENTIFY so a dedicated ATAPI driver can
-; claim them; +atapi routes ATAPI cards through the handler.
+; === the optical decision runs BEFORE the ATA gate above, on CIS
+;     attribute-memory reads only, and has three answers, not two ===
+;
+;            +------------------+
+;            | Walk CIS to END  |   (length bytes only; tuples may sit
+;            | CONFIG, CFTABLE  |    anywhere, except that an entry ahead
+;            +------------------+    of its CONFIG is skipped, nothing
+;                    |                bounding its index yet)
+;                    v
+;            +------------------+
+;            | an entry we can  |---- no ----> not a candidate: the ATA
+;            | drive? option    |              gate above decides, as it
+;            | register, 8 + 2  |              does for any other card
+;            | registers, 16bit |
+;            +------------------+
+;                    | yes
+;                    v
+;            +------------------+
+;            | ATAPI switched   |---- no ----> ReleaseCard with no
+;            | on in prefs ?    |              optical setup, so a driver
+;            +------------------+              that handles it can own it
+;                    | yes
+;                    v
+;            +------------------+
+;            | IDENTIFY PACKET  |---- no ----> _t_identify_failed
+;            | CD/DVD INQUIRY   |              (ReleaseCard)
+;            +------------------+
+;                    | yes
+;                    v
+;             optical unit (NotifyClients)
+;
+;     Only the walk and the wiring check are read-only. A drive we decline
+;     on either gets no optical setup; one we accept has its COR written,
+;     then its taskfile and control registers, before IDENTIFY PACKET.
+;
+;     This does NOT recognise every ATAPI device. Only the wiring above is
+;     measured, and a card declaring anything else is indistinguishable
+;     here from an ordinary ATA card, so it goes to the ATA gate rather
+;     than being released. The release path is for drives we could drive
+;     and were told not to.
+;
+;     Reset, HBA setup and voltage are shared PCMCIA bring-up and run
+;     before any CIS read at all: the card has to have power before its
+;     attribute memory answers.
 ;===========================================================
+
 
 _t_identify:
 	DBGMSG	dbg_version
 	DBGMSG	dbg_card_insert
+;-- a card is about to be judged against cfd.prefs, so ask the worker for a
+;   fresh read now rather than relying on whatever was read for an earlier
+;   card. It answers in its own time; what it decides arrives as a policy
+;   event, which is the same path a prefs edit takes.
+	bsr	_MountAgentSignal
 	clr.w	CFU_CardReady(a3)
 	lea	CFU_CardHandle(a3),a2
 	move.l	a2,a1
@@ -2617,6 +2767,18 @@ _t_identify:
 	CALLEXEC WaitIO
 	or.b	#$20,CFU_EventFlags(a3)	;Interrupt OFF
 	bsr	Wait40			;wait 100ms for stable 5V
+;-- the reset below drives Gayle lines and the CIS walk reads the card, so ask
+;   card.resource whether the socket is still ours first: an insertion can be
+;   queued behind a card that has already gone. Both calls answer that, and
+;   asking here is as late as it can be asked without straddling the reset.
+	move.l	a2,a1
+	CALLCARD BeginCardAccess
+	tst.l	d0
+	beq.w	_t_ibreak
+	move.l	a2,a1
+	CALLCARD EndCardAccess
+	tst.l	d0
+	beq.w	_t_ibreak
 _t_ireset:
 	btst	#2,CFU_OpenFlags+1(a3)
 	bne.s	_t_ir1			;Kompatibility mode
@@ -2664,6 +2826,28 @@ _t_i2:
 
 	; CIS gate report
 	DBGMSG	dbg_cis_scan
+
+;-- the walk reads attribute memory directly, so it must run after the
+;   card has power: before CardProgramVoltage the tuples read back as zeros
+	ifd	ATAPI
+	ifd	ATAPI_TRACE
+	bsr	_OptDumpAttr
+	endc
+	clr.b	CFU_Optical(a3)
+	bsr	_OptMatchCIS
+	tst.l	d0
+	beq.s	_t_regular_cis		;not ours: let the ATA gate decide
+	bmi.s	_t_optical_refused
+	bsr	_OptIdentify
+	tst.l	d0
+	beq.w	_t_identify_failed
+	bra.w	_t_iok
+_t_optical_refused:
+	st	CFU_OptRefused(a3)	;remember it, so a setting arriving later
+	bsr	_OptReportRefused	;can take this card back without having to
+	bra.w	_t_ibreak		;ask the slot what is in it
+_t_regular_cis:
+	endc
 
 	; After a reset the card may report READY before its CIS is
 	; valid: CopyTuple finds nothing, or tuples read partly. A
@@ -2949,6 +3133,10 @@ _t_i4:
 	bsr	ConfigureHBA
 	and.b	#~4,CFU_EventFlags(a3)	;avoid double identify
 _t_iswap:
+	ifd	ATAPI
+	tst.b	CFU_Optical(a3)
+	bne.w	_t_check		;optical media use TEST UNIT READY
+	endc
 	lea	CFU_CardHandle(a3),a2
 	move.l	a2,a1
 	CALLCARD ReadCardStatus
@@ -2985,17 +3173,13 @@ _t_itest:
 
 	; Validate IDENTIFY data:
 	;   d0 = 1 -> ATA, continue with CompactFlash signature check
-	;   d0 = 2 -> ATAPI, route to the _t_iatapi handler in +atapi
+	;   d0 = 2 -> ATAPI, reject: a packet device needs the ATAPI path
 	;             builds; release the card otherwise (should already
 	;             have been caught by the pre-IDENTIFY task-file
 	;             signature gate, this is the residual safety net).
 	;   d0 = other -> reject (unknown response shape)
 	cmp.l	#2,d0
-	ifd	ATAPI
-	beq.w	_t_iatapi
-	else
-	beq.w	_t_identify_failed	;ATAPI -> release (handler not compiled in)
-	endc
+	beq.w	_t_identify_failed	;ATAPI needs wiring we drive
 	cmp.l	#1,d0
 	bne.w	_t_inodisk		;unknown response shape, reject
 
@@ -3009,11 +3193,7 @@ _t_itest:
 	; Not CompactFlash signature, but check if it's still ATA device
 	; Bit 15 = 0 means ATA device (1 = ATAPI)
 	btst	#15,CFU_ConfigBlock(a3)
-	ifd	ATAPI
-	bne.w	_t_iatapi		;ATAPI variant -> ATAPI handler
-	else
-	bne.w	_t_identify_failed	;ATAPI variant -> release the card
-	endc
+	bne.w	_t_identify_failed	;ATAPI needs wiring we drive
 
 _t_icf_ok:
 	ifd	DEBUG
@@ -3047,21 +3227,12 @@ _t_i7:
 	beq.s	_t_inodisk
 _t_i8:
 	subq.w	#1,d2
-	ifd	ATAPI
-	bne.s	_t_iatapi
-	else
 	bne.w	_t_identify_failed	;ATAPI / unknown -> release the card
-	endc
 
 	DBGMSG	dbg_multimode
 	bsr	_InitMultipleMode
 	bsr	_OptimizePIOSpeed	;set faster PIO if flag set
 	bra.s	_t_iok
-	ifd	ATAPI
-_t_iatapi:
-	bsr	ATAPIPoll		;start monitoring media removals
-	bra.s	_t_iok
-	endc
 _t_inodisk:
 	clr.l	CFU_DriveSize(a3)
 _t_iok:
@@ -3073,6 +3244,12 @@ _t_iok:
 
 _t_identify_failed:
 	DBGMSG	dbg_id_failed_release
+	ifd	ATAPI
+	clr.b	CFU_Optical(a3)
+	clr.w	CFU_PLength(a3)
+	clr.l	CFU_DriveSize(a3)
+	clr.l	CFU_IDEAddr(a3)
+	endc
 	bra.w	_t_ibreak
 
 _t_ibreak:
@@ -3105,6 +3282,12 @@ _t_shutdown:
 
 _t_disown:
 	DBGMSG	dbg_card_remove
+	ifd	ATAPI
+	clr.l	CFU_OptWiring(a3)
+	clr.b	CFU_Optical(a3)
+	clr.b	CFU_OptChanged(a3)
+	clr.b	CFU_OptRefused(a3)	;whatever we turned away has left the slot
+	endc
 	clr.l	CFU_DriveSize(a3)
 	clr.w	CFU_PLength(a3)
 	clr.w	CFU_IDEStatus(a3)	;clear IDEStatus and IDEError
@@ -3327,11 +3510,16 @@ _MountAgentEntry:
 ;   CFD_BootDone before its scan opens the device, so this branch is not taken
 ;   pre-DOS and the AFTERDOS gate stays in charge.
 	tst.b	CFD_BootDone(a4)
-	bne.s	_ma_loop
+	bne.s	_ma_kick
 	move.b	#1,CFD_DosReady(a4)
-;-- file-based load: no AFTERDOS hook to kick us, and the unit task's
-;   startup card-detect signalled before our wake signal existed (lost).
-;   Self-signal so the first loop reconciles a card already in the slot.
+_ma_kick:
+;-- the wake that should start us can be lost either way round. A file-based
+;   load has no AFTERDOS hook at all, and the unit task's startup card-detect
+;   signalled before our signal existed. A resident load is kicked by the
+;   hook, which opens the device that spawns us and can therefore kick before
+;   CFU_MountSig was published. Signal ourselves, so the first pass reads the
+;   state that is already there instead of waiting for a signal that has been
+;   and gone.
 	bsr	_MountAgentSignal
 
 _ma_loop:
@@ -3506,6 +3694,16 @@ _MountWorkEntry:
 	move.l	CFD_Unit(a4),d0
 	beq.w	_mw_out
 	move.l	d0,a3			;&Unit
+	move.l	#CFG_SIZEOF,d0
+	moveq.l	#MEMF_PUBLIC,d1
+	CALLEXEC AllocMem
+	move.l	d0,a5			;a5 = config frame base
+	tst.l	d0
+	beq.w	_mw_done		;no memory: nothing mounts, agent still woken
+	bsr	_mwReadConfig		;cfd.prefs -> a5 frame
+	ifd	ATAPI
+	bsr	_OptApplyPrefs		;ATAPI policy also without ptable.library
+	endc
 ;-- open ptable.library v2; without it there is nothing to reconcile
 	moveq.l	#2,d0
 	lea	RdbLibName(pc),a1	;"ptable.library"
@@ -3520,13 +3718,6 @@ _mw_haveLib:
 	else
 	beq.w	_mw_done
 	endc
-	move.l	#CFG_SIZEOF,d0
-	moveq.l	#MEMF_PUBLIC,d1
-	CALLEXEC AllocMem
-	move.l	d0,a5			;a5 = config frame base
-	tst.l	d0
-	beq.w	_mw_close		;no memory: nothing mounts, agent still woken
-	bsr	_mwReadConfig		;cfd.prefs -> a5 frame
 	ifd	DEBUG
 	move.w	CFG_MountCfg+mc_Flags+2(a5),d0	;global FLAGS -> gate so worker trace shows
 	and.w	#8,d0			;only the serial-debug bit; the other mount
@@ -3605,6 +3796,19 @@ _mw_settled:
 	DBGNL
 	bra.s	_mw_close
 _mw_unmount:
+	ifd	ATAPI
+	tst.b	CFU_Optical(a3)
+	bne.s	_mw_optabsent
+	tst.l	CFU_OptWiring(a3)
+	beq.s	_mw_cardabsent
+_mw_optabsent:
+	move.l	d6,a6
+	lea	s_name(pc),a1
+	moveq.l	#0,d0
+	jsr	_LVOMarkAbsent(a6)	;disc eject keeps the CD handler
+	bra.w	_mw_close
+_mw_cardabsent:
+	endc
 ;-- CFU_DriveSize is also 0 while a card sits in the slot unidentified, e.g.
 ;   during bringup. Read the live Gayle card-detect line ($DA8000 bit 6, set =
 ;   card present) and leave the mounts alone in that case; the unit task
@@ -3669,11 +3873,11 @@ _mw_ret:
 ;===========================================================
 CFG_BUFSZ	= 2048
 CFG_OVMAX	= 6			;max override rows
-CFG_NCTL	= 13			;string-pool slots: CONTROL, one per
+CFG_NCTL	= 15			;string-pool slots: CONTROL, one per
 					;CONTROL_<fs> row and per HANDLER_<fs> row
 					;(checked after the tables)
 CFG_CTLSZ	= 32			;bytes per string slot
-CFG_NBIND	= 6			;max binding rows (checked after um_table)
+CFG_NBIND	= 7			;max binding rows (checked after um_table)
 CFG_KEYSZ	= 16			;composed <kind>_<fs> keyword
 
 ;-- CFG_Source values
@@ -3704,7 +3908,13 @@ CFG_Overrides		rs.b	(CFG_OVMAX+1)*ovr_Sizeof	;override rows
 CFG_Controls		rs.b	CFG_NCTL*CFG_CTLSZ	;string slots
 CFG_Binds		rs.b	CFG_NBIND*bnd_Sizeof	;binding rows
 CFG_Key			rs.b	CFG_KEYSZ	;composed keyword
+CFG_AtapiOn		rs.b	1		;1 = ATAPI 1 seen and well formed
+CFG_AtapiLegacy		rs.b	1		;1 = a retired key was seen
+CFG_AtapiSpeed		rs.w	1		;Gayle timing in ns, 0 = unset
 CFG_SIZEOF		rs.b	0
+	ifne	CFG_AtapiSpeed&1
+	fail	"CFG_AtapiSpeed is not word aligned"
+	endc
 
 ;-- _mwLoadPrefs: read cfd.prefs into CFG_Buf from the first source that has
 ;   it: ENV: (GetVar), ENVARC:cfd.prefs, SYS:Prefs/Env-Archive/cfd.prefs.
@@ -3712,8 +3922,13 @@ CFG_SIZEOF		rs.b	0
 ;   starts the worker, so at the first automount only the SYS: path resolves;
 ;   dos.library assigns SYS: at boot. On that first pass with a card present
 ;   the cascade is retried before falling back to the built-in defaults.
+;   A source that answers stops the cascade even when it is empty: an empty
+;   cfd.prefs is a config that sets nothing, not a missing one. Only -1, the
+;   answer of a variable that does not exist and of a file that cannot be
+;   opened or read, moves on to the next source.
 ;   In : a2 = DOSBase, a3 = &Unit, a4 = &Dev, a5 = config frame
-;   Out: d3 = bytes read, or -1 if no source has it; CFG_Source set
+;   Out: d3 = bytes read (0 = empty source), or -1 if no source has it;
+;        CFG_Source set
 PREFS_STEP	= 10			;ticks between retries (1/5 s)
 PREFS_TRIES	= 10			;~2 s total budget
 _mwLoadPrefs:
@@ -3750,8 +3965,13 @@ _mlp_try:
 ;-- no source yet: retry on the first pass with a card present
 	tst.b	CFD_PrefsReady(a4)
 	bne.s	_mlp_none
+	ifd	ATAPI
+	btst.b	#6,$00DA8000		;unidentified optical card also needs prefs
+	beq.s	_mlp_none
+	else
 	tst.l	CFU_DriveSize(a3)
 	beq.s	_mlp_none
+	endc
 	subq.w	#1,d7
 	beq.s	_mlp_none
 	move.l	a2,a6
@@ -3799,13 +4019,51 @@ _mlf_out:
 
 ;-- _cfgStripComments: blank out ; and # comments up to the end of their line.
 ;   The keyword search runs over the whole buffer, so without this a commented
-;   out key is still matched.
+;   out key is still matched. Quoted values may contain either character; an
+;   unclosed quote ends at its own line so one stray quote cannot silence the
+;   comments in the rest of the file.
 ;   In : a0 = NUL-terminated buffer
 _cfgStripComments:
-	movem.l	d0/a0,-(sp)
+	movem.l	d0-d1/a0,-(sp)
+	moveq.l	#0,d1			;d1 = inside a quoted value
 _csc_scan:
 	move.b	(a0),d0
 	beq.s	_csc_out
+	cmp.b	#LF,d0
+	beq.s	_csc_eol
+	cmp.b	#CR,d0
+	beq.s	_csc_eol
+	tst.l	d1
+	beq.s	_csc_bare
+	cmp.b	#92,d0			;a backslash quotes the next character
+	bne.s	_csc_endq
+	addq.l	#1,a0
+	move.b	(a0),d0
+	beq.s	_csc_out
+	cmp.b	#LF,d0
+	beq.s	_csc_eol
+	cmp.b	#CR,d0
+	beq.s	_csc_eol
+	addq.l	#1,a0
+	bra.s	_csc_scan
+_csc_endq:
+	cmp.b	#'"',d0
+	bne.s	_csc_step
+	moveq.l	#0,d1
+_csc_step:
+	addq.l	#1,a0
+	bra.s	_csc_scan
+_csc_eol:
+	moveq.l	#0,d1			;a quote never reaches the next line
+	addq.l	#1,a0
+	bra.s	_csc_scan
+_csc_bare:
+	cmp.b	#'"',d0
+	bne.s	_csc_mark
+	moveq.l	#1,d1
+	addq.l	#1,a0
+	bra.s	_csc_scan
+_csc_mark:
 	cmp.b	#';',d0
 	beq.s	_csc_blank
 	cmp.b	#'#',d0
@@ -3816,13 +4074,13 @@ _csc_blank:
 	move.b	#' ',(a0)+
 	move.b	(a0),d0
 	beq.s	_csc_out
-	cmp.b	#13,d0
+	cmp.b	#CR,d0
 	beq.s	_csc_scan
-	cmp.b	#10,d0
+	cmp.b	#LF,d0
 	beq.s	_csc_scan
 	bra.s	_csc_blank
 _csc_out:
-	movem.l	(sp)+,d0/a0
+	movem.l	(sp)+,d0-d1/a0
 	rts
 
 ;-- _cfgUpper: fold one ASCII letter in d0.b to upper case.
@@ -3837,6 +4095,11 @@ _cup_out:
 
 _mwReadConfig:
 	movem.l	d0-d7/a0-a4/a6,-(sp)
+	ifd	ATAPI
+	clr.b	CFG_AtapiOn(a5)
+	clr.b	CFG_AtapiLegacy(a5)
+	clr.w	CFG_AtapiSpeed(a5)
+	endc
 	move.b	#1,CFG_AutoMount(a5)	;automount on by default everywhere; opt
 					;out via AUTOMOUNT 0 in ENV:cfd.prefs
 	move.l	#-1,CFG_DbgRead(a5)
@@ -3881,6 +4144,8 @@ _cfg_umdef_done:
 	jsr	CloseLibrary(a6)
 	tst.l	d3
 	ble.w	_cfg_done		;no prefs -> defaults
+;-- a full buffer leaves the tail unknown, so prefs of exactly that length
+;   count as truncated too; ATAPI, which must fail closed, then stays off
 	cmp.l	#CFG_BUFSZ-1,d3
 	bcs.s	_cfg_term
 	move.l	#CFG_BUFSZ-1,d3
@@ -3890,6 +4155,10 @@ _cfg_term:
 	clr.b	0(a0,d3.l)		;NUL-terminate
 	lea	CFG_Buf(a5),a0
 	bsr	_cfgStripComments
+	ifd	ATAPI
+	bsr	_OptParsePrefs
+	bsr	_OptSpeedPrefs
+	endc
 ;-- AUTOMOUNT: an unrecognized value keeps the default and is reported in the
 ;   worker trace
 	lea	kw_automount(pc),a1
@@ -4257,9 +4526,9 @@ _cfgctl_cp:
 _cfgctl_q:
 	cmp.b	#'"',d1			;closing quote
 	beq.s	_cfgctl_end
-	cmp.b	#13,d1			;an unterminated quote must not swallow
+	cmp.b	#CR,d1			;an unterminated quote must not swallow
 	beq.s	_cfgctl_end		;the following lines
-	cmp.b	#10,d1
+	cmp.b	#LF,d1
 	beq.s	_cfgctl_end
 _cfgctl_put:
 	tst.l	d3
@@ -4464,6 +4733,10 @@ nm_dos:		dc.b	"DOS",0
 nm_ffs:		dc.b	"FFS",0
 nm_sfs:		dc.b	"SFS",0
 nm_fat:		dc.b	"FAT",0
+	ifd	ATAPI
+nm_cd:		dc.b	"ATAPI",0
+kw_ctl_cd:	dc.b	"CONTROL_ATAPI",0
+	endc
 	even
 
 ;-- UNMOUNT name -> dostype-prefix table. Each row: name C-string, prefix
@@ -4476,6 +4749,9 @@ um_table:
 	dc.l	nm_ffs,$444F5300	;FFS -> 'DOS'
 	dc.l	nm_sfs,$53465300	;SFS -> 'SFS'
 	dc.l	nm_fat,$46415400	;FAT -> 'FAT'
+	ifd	ATAPI
+	dc.l	nm_cd,$43443000	;ATAPI -> 'CD0'
+	endc
 um_table_end:
 	dc.l	0
 	if	(um_table_end-um_table)/8>=CFG_NPFX
@@ -4516,6 +4792,9 @@ ovkw_ctl:
 	dc.l	kw_ctl_pfs,$50465300,1
 	dc.l	kw_ctl_pfs,$50445300,1
 	dc.l	kw_ctl_fat,$46415400,1
+	ifd	ATAPI			;no FLAGS row: the Flags field belongs to the
+	dc.l	kw_ctl_cd,$43443000,1	;driver, and one unit serves every mount
+	endc
 ovkw_end:
 	dc.l	0
 	if	1+(ovkw_end-ovkw_ctl)/12+(um_table_end-um_table)/8>CFG_NCTL
@@ -4693,6 +4972,10 @@ _RemoveCode:
 	bra.s	_ISSignal
 
 _StatusCode:
+	ifd	ATAPI
+	tst.b	CFU_Optical(a1)
+	bne.s	_ISEnd			;the ATAPI transport polls instead
+	endc
 	btst	#CARD_STATUSB_IRQ,d0
 	beq.s	_ISEnd
 
@@ -4759,6 +5042,7 @@ _wc_end:
 ; otherwise dispatch directly to the registered server.
 NotifyClients:
 	movem.l	d2/a2/a5,-(sp)
+	addq.l	#1,CFU_ChangeNum(a3)	;in step with the notification
 	CALLEXEC Forbid			;a6 = SysBase on return
 	move.l	CFU_Clients(a3),d2
 ncl_loop:
@@ -5414,11 +5698,8 @@ _ri_fail:
 ;        2 = ATAPI device (CD-ROM, DVD, etc.)
 ;
 ; Caller contract:
-;   In the default -atapi build the pre-IDENTIFY task-file
-;   signature check in _t_itest rejects ATAPI cards before this
-;   routine runs, so d0=2 here is the residual safety-net case.
-;   _t_itest redirects d0=2 to _t_identify_failed (ReleaseCard)
-;   in -atapi builds; only +atapi builds route to _t_iatapi.
+;   The ATA task-file gate rejects ATAPI signatures. Any residual
+;   d0=2 result is released; the ATAPI path uses _OptIdentify instead.
 ;
 ; Side effects:
 ;   - Fills CFU_ConfigBlock with 512-byte IDENTIFY data
@@ -5604,8 +5885,9 @@ INIT_SCSI_RW macro
 	moveq.l	#10,d0
 	swap	d0
 	move.l	d0,(a0)+		;SCSI_CmdLength, _CmdActual
-	move.w	#\1<<8,(a0)	;SCSI_Flags, _Status
-	move.w	#\2<<8,(a1)+
+	move.w	#(\1)<<8,(a0)	;SCSI_Flags, _Status: the shift binds tighter
+				;than the or, so a flag pair needs the brackets
+	move.w	#(\2)<<8,(a1)+
 	move.l	d2,(a1)+
 	move.l	d4,d0
 	lsl.l	#8,d0
@@ -5796,6 +6078,8 @@ _rb_satapi:
 	beq.w	_rb_serror		;one sector already overflows a request
 	move.l	d0,d6			;the block size cannot change under the loop
 _rb_scsi:
+	clr.b	CFU_OptRetry(a3)	;one reset retry per chunk
+_rb_stry:
 	moveq.l	#0,d4
 	not.w	d4			;CDB count field is 16 bits
 	cmp.l	d6,d4
@@ -5807,11 +6091,28 @@ _rb_cap:
 
 	move.l	d3,d4
 _rb_s1:
-	INIT_SCSI_RW SCSIF_READ,READ10
+	INIT_SCSI_RW SCSIF_READ!SCSIF_AUTOSENSE,READ10
 	bsr	_Packet
 	tst.b	d0
-	bne.s	_rb_serror
-
+	beq.s	_rb_sdone
+;-- Retry a confirmed reset once. A changed medium belongs to the caller;
+;   repeating its old request could read the replacement disc.
+	cmp.b	#6,CFU_IDESense(a3)
+	bne.s	_rb_sfail
+	cmp.b	#$28,CFU_IDEAsc(a3)
+	beq.s	_rb_schanged
+	cmp.b	#$29,CFU_IDEAsc(a3)
+	bne.s	_rb_sfail
+	tst.b	CFU_OptChanged(a3)
+	bne.s	_rb_schanged		;an earlier media change is still pending
+	tst.b	CFU_OptRetry(a3)
+	bne.s	_rb_sfail
+	addq.b	#1,CFU_OptRetry(a3)
+	bra.s	_rb_stry
+_rb_schanged:
+	moveq.l	#TDERR_DISKCHANGED,d0
+	bra.s	_rb_sfail
+_rb_sdone:
 	move.l	CFU_SCSIStruct+SCSI_Actual(a3),d0
 	move.l	d0,d4			;bytes moved, for the buffer
 	move.l	CFU_BlockSize(a3),d1
@@ -5827,8 +6128,17 @@ _rb_s1:
 	bgt.w	_rb_scsi
 	bra.w	_rb_ready
 
+_rb_sfail:
+	cmp.b	#TDERR_DISKCHANGED,d0	;a card we lost is not a drive that
+	beq.s	_rb_skeep		;refused a command: keep the codes a
+	moveq.l	#TDERR_NOTSPECIFIED,d0	;block reader knows, drop the SCSI one
+_rb_skeep:
+	move.b	d0,CFU_IOErr(a3)
+	bra.s	_rb_sboth
 _rb_serror:
 	move.b	#TDERR_NOTSPECIFIED,CFU_IOErr(a3)
+_rb_sboth:
+	bsr	_OptReportReadFail
 	bra.w	_rb_ready
 	endc
 
@@ -6512,7 +6822,7 @@ _wb_s1:
 	INIT_SCSI_RW SCSIF_WRITE,WRITE10
 	bsr	_Packet
 	tst.b	d0
-	bne.s	_wb_serror
+	bne.s	_wb_sfail
 
 	move.l	CFU_SCSIStruct+SCSI_Actual(a3),d0
 	move.l	d0,d4			;bytes moved, for the buffer
@@ -6529,6 +6839,13 @@ _wb_s1:
 	bgt.w	_wb_scsi
 	bra.w	_wb_ready
 
+_wb_sfail:
+	cmp.b	#TDERR_DISKCHANGED,d0	;a card lost under the transfer keeps
+	beq.s	_wb_skeep		;its own code, whichever way the data
+	moveq.l	#TDERR_NOTSPECIFIED,d0	;was going
+_wb_skeep:
+	move.b	d0,CFU_IOErr(a3)
+	bra.w	_wb_ready
 _wb_serror:
 	move.b	#TDERR_NOTSPECIFIED,CFU_IOErr(a3)
 	bra.w	_wb_ready
@@ -6941,344 +7258,22 @@ _su_wait:
 	bra.w	_IDEStop
 
 	ifd	ATAPI
-;--- query Disk Status -------------------------------------
-; d0 -> -1 (error), 0 (no disk), 1 (inserted), 2 (new Disk)
-
-_MediaStatus:
-	move.l	d2,-(sp)
-	moveq.l	#-1,d2
-	bsr	_IDEStart
-	move.l	CFU_IDEAddr(a3),a0
-	move.b	7(a0),d0
-	and.b	#$c0,d0			;BSY, DRDY
-	cmp.b	#$40,d0			;DRDY
-	bne.s	_ms_end
-
-	move.b	#$da,7(a0)		;"GET MEDIA STATUS"
-	bsr	WaitReady
-	move.b	CFU_IDEStatus(a3),d0
-	bmi.s	_ms_end
-
-	moveq.l	#1,d2
-	btst	#0,d0
-	beq.s	_ms_end			;Disk OK
-
-	move.l	CFU_IDEAddr(a3),a0
-	move.b	13(a0),d0
-	moveq.l	#0,d2
-	btst	#1,d0			;NM
-	bne.s	_ms_end			;no Disk
-
-	moveq.l	#2,d2
-	btst	#5,d0			;MC
-	bne.s	_ms_end			;new Disk
-
-	moveq.l	#-1,d2
-_ms_end:
-	bsr	_IDEStop
-	move.l	d2,d0
-	move.l	(sp)+,d2
-	rts
-
-;--- ATAPI!!! ATAPI! ---------------------------------------
-; a0 <- &SCSIStruct
-; d0 -> error code
-
+; Only matched optical devices may issue PACKET commands.
 _Packet:
-	movem.l	d2-d6/a2/a5,-(sp)
-	move.l	a0,a5			;&SCSIStruct
-	move.l	(a5),d4			;SCSI_Data
-	moveq.l	#0,d5			;no error
-	move.l	SCSI_Length(a5),d6	;bytes to transfer
-	move.l	SCSI_Command(a5),a0
-	lea	CFU_Packet(a3),a1
-	move.w	SCSI_CmdLength(a5),d1
-	move.w	CFU_PLength(a3),d2
-	sub.w	d1,d2
-	bcc.s	_p_1
-
-	add.w	d2,d1
-	moveq.l	#0,d2
-_p_1:
-	move.w	d1,SCSI_CmdActual(a5)
-_p_2:
-	move.b	(a0)+,(a1)+		;copy command line..
-	subq.w	#1,d1
-	bgt.s	_p_2
-	bra.s	_p_4
-_p_3:
-	clr.b	(a1)+			;..and maybe pad it
-_p_4:
-	subq.w	#1,d2
-	bpl.s	_p_3
-
-	bsr	_IDEStart
-	or.b	#$20,CFU_EventFlags(a3)	;Interrupt response OFF
-	move.l	CFU_IDEAddr(a3),a2
-	move.w	#5,CFU_Try(a3)
-_p_wait1:
-	moveq.l	#3,d0
-	and.b	CFU_EventFlags(a3),d0
-	bne.w	_p_nodisk
-
-	tst.b	A_Pb
-	nop
-	move.b	7(a2),d0
-	bmi.s	_p_wait1		;BSY
-
-	btst	#3,d0
-	bne.s	_p_wait1		;DRQ
-_p_try1:
-	subq.w	#1,CFU_Try(a3)
-	bmi.w	_p_error
-
-	moveq.l	#0,d0
-	move.b	d0,13(a2)		;DMA & Release OFF
-	move.l	SCSI_Length(a5),d0
-	moveq.l	#$7f,d1
-	ror.w	#7,d1
-	cmp.l	d0,d1
-	bcc.s	_p_5
-
-	move.l	d1,d0
-_p_5:
-	and.w	#$fffe,d0
-	rol.w	#8,d0
-	move.w	d0,4(a2)		;ATAPI Bytecount limit
-	move.w	#$a0a0,6(a2)		;drive 0, PACKET
-_p_wait2:
-	moveq.l	#3,d0
-	and.b	CFU_EventFlags(a3),d0
-	bne.w	_p_nodisk
-
-	tst.b	A_Pb
-	nop
-	move.b	7(a2),d0
-	bmi.s	_p_wait2		;BSY
-
-	moveq.l	#$21,d1			;DWF, ERR
-	and.b	d0,d1
-	bne.s	_p_try1
-
-	btst	#3,d0			;DRQ
-	beq.s	_p_try1
-
-	moveq.l	#3,d0
-	and.b	2(a2),d0		;I/O and C/D
-	subq.b	#1,d0
-	bne.s	_p_try1
-
-	bsr	ClearWaitSignal
-	and.b	#$df,CFU_EventFlags(a3)	;Interrupt response ON
-	lea	CFU_Packet(a3),a0
-	move.w	CFU_PLength(a3),d1
-_p_packet:
-	move.w	(a0)+,(a2)		;send command line
-	subq.w	#2,d1
-	bgt.s	_p_packet
-_p_data:
-	tst.l	d6
-	bmi.w	_p_abort
-
-	bsr	WaitReady
-	moveq.l	#3,d0
-	and.b	CFU_EventFlags(a3),d0
-	bne.w	_p_nodisk
-
-	move.b	CFU_IDEStatus(a3),d0
-	btst	#3,d0
-	beq.w	_p_ready		;no data left
-
-	moveq.l	#0,d2
-	move.b	5(a2),d2
-	lsl.w	#8,d2
-	move.b	4(a2),d2		;ATAPI Bytecount..
-	tst.w	d2
-	beq.w	_p_ready
-
-	sub.l	d2,d6
-	bcc.s	_p_d1
-
-	add.l	d6,d2			;..limited to remaining length
-	moveq.l	#-1,d6
-_p_d1:
-	lea	0(a2),a0
-	move.l	d4,a1			;&buffer
-	move.b	2(a2),d0		;ATAPI Interrupt reason
-	move.b	SCSI_Flags(a5),d1
-	rol.b	#1,d1
-	eor.b	d1,d0
-	roxr.b	#2,d0
-	bcs.w	_p_error		;wrong data direction
-
-	add.l	d2,d4			;advance &buffer
-	move.l	d2,d3
-	lsr.l	#4,d3
-	move.l	d3,d0
-	lsl.l	#4,d0
-	sub.l	d0,d2
-	roxr.b	#2,d1
-	bcc.w	_p_w2
-	bra.s	_p_r2
-_p_r1:
-	move.w	(a0),(a1)+		;read a lot fast..
-	move.w	(a0),(a1)+
-	move.w	(a0),(a1)+
-	move.w	(a0),(a1)+
-	move.w	(a0),(a1)+
-	move.w	(a0),(a1)+
-	move.w	(a0),(a1)+
-	move.w	(a0),(a1)+
-_p_r2:
-	dbf	d3,_p_r1
-	bra.s	_p_r4
-_p_r3:
-	move.w	(a0),(a1)+		;..and some Rest
-_p_r4:
-	subq.w	#2,d2
-	bpl.s	_p_r3
-
-	addq.w	#1,d2
-	bne.w	_p_data
-
-	move.w	(a0),d0
-	lsr.w	#8,d0
-	move.b	d0,(a1)+
-	bra.w	_p_data
-_p_w1:
-	move.w	(a1)+,(a0)		;write
-	move.w	(a1)+,(a0)
-	move.w	(a1)+,(a0)
-	move.w	(a1)+,(a0)
-	move.w	(a1)+,(a0)
-	move.w	(a1)+,(a0)
-	move.w	(a1)+,(a0)
-	move.w	(a1)+,(a0)
-_p_w2:
-	dbf	d3,_p_w1
-	bra.s	_p_w4
-_p_w3:
-	move.w	(a1)+,(a0)
-_p_w4:
-	subq.w	#2,d2
-	bpl.s	_p_w3
-
-	addq.w	#1,d2
-	bne.w	_p_data
-
-	move.b	(a1)+,d0
-	lsl.w	#8,d0
-	move.w	d0,(a0)
-	bra.w	_p_data
-
-_p_abort:
-	moveq.l	#0,d0
-	move.b	d0,13(a2)
-	move.b	d0,7(a2)		;NOP
-_p_ready:
-	clr.b	SCSI_Status(a5)
-	move.b	CFU_IDEStatus(a3),d0
-	and.b	#$21,d0
-	beq.s	_p_stop
-_p_error:
-	moveq.l	#45,d5
-_p_checkc:
-	move.b	#2,SCSI_Status(a5)
-_p_stop:
-	bsr	_IDEStop
-	sub.l	(a5),d4			;SCSI_Data
-	move.l	d4,SCSI_Actual(a5)
-	move.l	d5,d0
-	movem.l	(sp)+,d2-d6/a2/a5
+	tst.b	CFU_Optical(a3)
+	bne.w	_OptPacket
+	moveq.l	#TDERR_DISKCHANGED,d0
 	rts
-
-_p_nodisk:
-	moveq.l	#TDERR_DISKCHANGED,d5
-	bra.s	_p_checkc
-
-;--- query ATAPI drive size --------------------------------
-; d0 -> # Blocks
-
-ATAPISize:
-	bsr	_MediaStatus
-	move.l	d0,d1
-	beq.s	as_end			;no Disk
-	bmi.s	as_rc			;error
-
-	subq.l	#1,d1
-	bne.s	as_rc			;new Disk
-
-	move.l	CFU_DriveSize(a3),d1
-	bne.s	as_end			;already registered
-as_rc:
-	lea	CFU_SCSIStruct(a3),a0
-	lea	CFU_ConfigBlock+504(a3),a1
-	move.l	a1,(a0)+		;SCSI_Data
-	moveq.l	#8,d0
-	move.l	d0,(a0)+		;SCSI_Length
-	clr.l	(a0)+			;SCSI_Actual
-	lea	CFU_Packet(a3),a1
-	move.l	a1,(a0)+		;SCSI_Command
-	move.w	#10,(a0)+		;SCSI_CmdLength
-	clr.w	(a0)+			;SCSI_CmdActual
-	move.w	#SCSIF_READ<<8,(a0)	;SCSI_Flags, _Status
-	move.w	#READCAPACITY<<8,(a1)+
-	clr.l	(a1)+
-	clr.l	(a1)
-	lea	CFU_SCSIStruct(a3),a0
-	bsr	_Packet
-	moveq.l	#0,d1
-	tst.b	d0
-	bne.s	as_end
-
-	move.l	CFU_ConfigBlock+508(a3),d1
-	move.l	d1,CFU_BlockSize(a3)
-	move.l	d1,d0
-	LOG2
-	bclr	d0,d1
-	tst.l	d1
-	beq.s	as_1
-
-	moveq.l	#-1,d0
-as_1:
-	move.w	d0,CFU_BlockShift(a3)
-	move.l	CFU_ConfigBlock+504(a3),d1
-	addq.l	#1,d1
-as_end:
-	move.l	d1,d0
-	rts
-
-;--- query ATAPI media change ------------------------------
-
 ATAPIPoll:
-	tst.w	CFU_PLength(a3)
-	ble.s	ap_end			;not in ATAPI mode
-
-	lea	CFU_TimeReq(a3),a1
-	CALLEXEC CheckIO
-	tst.l	d0
-	beq.s	ap_end			;still too early
-
-	lea	CFU_TimeReq(a3),a1
-	CALLEXEC WaitIO
-	bsr	ATAPISize
-	move.l	CFU_DriveSize(a3),d1
-	cmp.l	d0,d1
-	beq.s	ap_time			;still all the same
-
-	move.l	d0,CFU_DriveSize(a3)
-	bsr	NotifyClients
-ap_time:
-	lea	CFU_TimeReq(a3),a1
-	move.w	#TR_ADDREQUEST,IO_Command(a1)
-	moveq.l	#1,d0
-	move.l	d0,TR_Seconds(a1)
-	clr.l	TR_Micros(a1)
-	CALLEXEC SendIO
-ap_end:
+	tst.b	CFU_Optical(a3)
+	bne.w	_OptPoll
 	rts
 	endc
+	ifd	ATAPI
+	include	"cfd_atapi.s"
+	endc
 	cnop	0,4
+
 
 s_codeend:
 

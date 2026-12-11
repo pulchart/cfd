@@ -78,6 +78,8 @@ It is read from the first of three places that has it:
 2. `ENVARC:cfd.prefs` - the saved copy. Write it too if you want the setting to survive a reboot.
 3. `SYS:Prefs/Env-Archive/cfd.prefs` - the same file by its real path.
 
+A file that exists but is empty answers too: it sets nothing, and the places below it are not read.
+
 The last two matter at boot: Startup-Sequence assigns `ENV:` and `ENVARC:` only after the automount agent has started, while `SYS:` already exists. That is how a card present at boot is mounted with your settings rather than the built-in defaults.
 
 Format:
@@ -97,7 +99,7 @@ Format:
 | `MOUNT_USED` | `0`/`1`, `ON`/`OFF`, `YES`/`NO` | off | `1` lets a hand `DEVS:DOSDrivers` mount claim a partition another handler already serves, at your own risk: two handlers cache one FAT volume, reading mostly works, any write corrupts it. Default `0`: such a mount is refused and reports `object in use`. Takes effect on the next insert. |
 | `FLAGS_<fs>` | decimal | global `FLAGS` | Per-filesystem override of `FLAGS`. |
 | `CONTROL_<fs>` | string | global `CONTROL` | Per-filesystem override of `CONTROL`. |
-| `DOSTYPE_<fs>` | hex | detected | Mount MBR/GPT/flat partitions as this DosType instead of the detected one. Those are FAT partitions, so only `DOSTYPE_FAT` takes effect; RDB partitions keep their own. See [Choosing the FAT filesystem](#choosing-the-fat-filesystem). |
+| `DOSTYPE_<fs>` | hex | detected | Mount MBR/GPT/flat partitions as this DosType instead of the detected one. Those are FAT partitions, so only `DOSTYPE_FAT` takes effect, and `DOSTYPE_ATAPI` for a CD/DVD; RDB partitions keep their own. See [Choosing the FAT filesystem](#choosing-the-fat-filesystem). |
 | `HANDLER_<fs>` | string | none | Where to load the handler from when it is not already in `FileSystem.resource`, e.g. `L:CrossDOSFileSystem`. Applies to RDB partitions too. At most 23 characters. |
 | `FORCE_<fs>` | `0`/`1`, `ON`/`OFF`, `YES`/`NO` | off | `1` loads `HANDLER_<fs>` even when `FileSystem.resource` has a handler, like `ForceLoad` in a mountlist. |
 | `STACK_<fs>` | decimal | handler's | Minimum handler stack in bytes. |
@@ -110,9 +112,9 @@ Format:
 | 8 | serial debug output (full build) |
 | 16 | enforce ATA multi-sector mode |
 
-The filesystem names are `DOS`, `FFS`, `SFS`, `PFS` and `FAT`. Any other name (`NTFS`, `EXT2`, `PDS`, ...) is not recognised and is silently ignored. `PDS` in particular is not valid: PFS3's `PDS\x` DosType is already covered by `PFS`.
+The filesystem names are `DOS`, `FFS`, `SFS`, `PFS`, `FAT` and `ATAPI`. Any other name (`NTFS`, `EXT2`, `PDS`, ...) is not recognised and is silently ignored. `PDS` in particular is not valid: PFS3's `PDS\x` DosType is already covered by `PFS`.
 
-A per-filesystem key applies to partitions whose DosType high three bytes match: `DOS` = `DOS\x`, `FFS` = `DOS\x` fast-filesystem, `PFS` = `PFS\x` (and the `PDS\x` alias), `SFS` = `SFS\x`, `FAT` = `FAT\x`. Use the overrides when you want a setting on one filesystem only, for example serial debug on FAT mounts alone.
+A per-filesystem key applies to partitions whose DosType high three bytes match: `DOS` = `DOS\x`, `FFS` = `DOS\x` fast-filesystem, `PFS` = `PFS\x` (and the `PDS\x` alias), `SFS` = `SFS\x`, `FAT` = `FAT\x`, `ATAPI` = a CD/DVD (`CD0x`). Use the overrides when you want a setting on one filesystem only, for example serial debug on FAT mounts alone.
 
 A CONTROL string is only meaningful for filesystems that parse one. For hot-plugged FAT cards, `CONTROL_FAT "+q"` enables fat95's quiet option, so no error requesters ("please reinsert", read or write windows) pop up when a card is pulled with pending writes; errors go back to the calling program instead. The fat95 documentation has the full option list.
 
@@ -212,3 +214,34 @@ For a serial trace of a DOS-time mount, set `FLAGS 8` (full build, 9600 baud). A
 - Nothing automounts: check that `ENV:cfd.prefs` does not say `AUTOMOUNT 0` (the default is on), and that `ptable.library` is reachable, ROM-resident or in `LIBS:`.
 - File-based install, card present but nothing happens: the driver is not loaded until something opens it. Add a `DEVS:DOSDrivers/CF0` entry so it loads at boot.
 - Partitions listed in `lsptres` but not mounted: automount is off, or their filesystem has no handler available.
+
+## CD and DVD
+
+ATAPI is compiled in and off until `ENV:cfd.prefs` says otherwise (persist it in `ENVARC:cfd.prefs`):
+
+```text
+ATAPI 1
+```
+
+`ATAPI 0`, no line at all, a value that is not 0 or 1, a second `ATAPI` line even when it repeats the first, or a prefs file that filled its buffer all leave it off. The retired `ATAPI_PROFILE` and `ATAPI_ALLOW` keys enable nothing and only report that they were seen. The driver reads this policy after DOS starts, including with `AUTOMOUNT 0` or without ptable.library.
+
+The setting is permission, not recognition. A card is driven when its CIS declares a configuration entry the driver can use: an option register, 16-bit I/O, and two ranges of eight and two registers, which is a taskfile and a device control register. The addresses are the card's own, whatever they are. A card declaring no such entry is not recognised as an ATAPI adapter and takes the ordinary ATA path, the same as any card the driver does not handle. Only one adapter has been tested on real hardware, so a card that parses is an attempt, not a promise.
+
+`pcmciacheck -cis` ends with a verdict on the card in the slot, so you can tell before changing anything whether this driver can drive it. That verdict is about the adapter. What the drive behind it turns out to be is settled afterwards by `IDENTIFY PACKET` and a CD/DVD `INQUIRY`: only read-only data CD and DVD with 2048-byte sectors are supported, and a serial debug build names the stage that failed.
+
+With the setting off, a card that does declare that wiring is released with no ATAPI setup, so a driver that handles it can own it.
+
+ptable.library 2.3 publishes a CD/DVD as one whole-medium entry, named `CD0` or the next free name, without scanning partition tables. Ejecting the disc keeps its handler; removing the adapter follows the unmount policy.
+
+The medium takes a filesystem registered for exactly DosType `CD01`, in ROM or already in `FileSystem.resource`. `HANDLER_ATAPI` names a handler file for when none is registered; `FORCE_ATAPI 1` uses the file even then. With neither, the medium is published and listed by `lsptres` but not mounted:
+
+```text
+ATAPI 1
+HANDLER_ATAPI L:ODFileSystem
+```
+
+Both handlers read the medium. `L:ODFileSystem` is recommended: it accepts `ACTION_DIE`, so pulling the drive retires the node and its icon goes away. `L:CDFileSystem` refuses `ACTION_DIE`, and since forcing a live handler out is not safe, its node is kept and marked absent instead, leaving a volume that outlives the drive until the same drive returns.
+
+An ATAPI node never takes the shared FAT handler. It gets stack 16384, which ODFileSystem documents, and priority 10; `STACK_ATAPI` raises the stack and `PRI_ATAPI` sets the priority. Neither handler is bundled. DosType is `0x43443031` (`CD01`) unless `DOSTYPE_ATAPI` sets another.
+
+`CONTROL_ATAPI` and `UNMOUNT ATAPI` work as for the other filesystems. `ATAPI_SPEED` sets the Gayle timing the drive is talked to at, one of `100`, `150`, `250` or `720` nanoseconds; without it the driver uses 720, the slowest, which is what the one tested drive runs at. A value that is not one of the four is ignored. There is no `FLAGS_ATAPI`: the Flags field configures the driver, not the handler, and one unit serves every mount, so the global `FLAGS` is the only place that setting makes sense. Use handler-specific `CONTROL_ATAPI` options only when that handler supports them. An ATAPI medium does not boot through compactflash.automount.

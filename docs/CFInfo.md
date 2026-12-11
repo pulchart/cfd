@@ -106,7 +106,7 @@ R/W Mode:     WORD/WORD
 | Removable | No | Fixed drives (rare via PCMCIA) |
 | Type | CompactFlash | Word 0 = 0x848x (CF signature) |
 | Type | ATA | Word 0 bit 15 = 0 (some SD adapters) |
-| Type | ATAPI | Word 0 bit 15 = 1 (optical drives) |
+| Type | ATAPI | Word 0 bit 15 = 1 (packet device) |
 
 ## SET FEATURES Capable
 
@@ -242,3 +242,7 @@ The Amiga Gayle chip controls PCMCIA timing via register $DAB000, bits 2-3:
 | 01 | 150ns |
 | 10 | 100ns |
 | 11 | 720ns |
+
+## ATAPI
+
+With compactflash.device 4.0, CFInfo reports the running driver's `ATAPI` setting and, unless the card announces itself as an ATA disk, whether its wiring is one the driver drives. Supported wiring also says whether a CD/DVD drive was identified there. The query answers without a ready medium.

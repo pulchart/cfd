@@ -135,11 +135,14 @@ else
 endif
 
 # ATAPI: compile in the ATAPI handler
-# Default (0): handler compiled out
-ATAPI ?= 0
+# Runtime opt-in with ATAPI 1 in cfd.prefs; ATAPI=0 removes the handler.
+ATAPI ?= 1
 ifeq ($(ATAPI),1)
   TEXT := $(TEXT), +atapi
   DEFINITIONS += -DATAPI=$(ATAPI)
+  ifeq ($(ATAPI_TRACE),1)
+    DEFINITIONS += -DATAPI_TRACE=1
+  endif
 else
   TEXT := $(TEXT), -atapi
 endif
@@ -225,7 +228,8 @@ OUTDIR_C = $(OUTDIR)/c
 SOURCE = $(SRCDIR)/cfd.s
 # Extra sources pulled in via "include" from cfd.s.  Listed here so
 # a change to them triggers a rebuild of the driver targets below.
-SOURCE_DEPS = $(PTABLE_SRC)/ptable_pub.i \
+SOURCE_DEPS = $(SRCDIR)/cfd_atapi.s $(SRCDIR)/cfd_atapi_debug.i $(SRCDIR)/cfd_atapi_wiring.i \
+              $(PTABLE_SRC)/ptable_pub.i \
               $(LIBSRC)/umul32.i \
               $(LIBSRC)/log2.i \
               $(LIBSRC)/udivmod32.i \
@@ -686,7 +690,7 @@ help:
 	@echo "  V=1                 - Verbose output (show full compiler messages)"
 	@echo "  GTIMING=1           - Enable Gayle timing optimization (experimental)"
 	@echo "  FUNCEXT_VOTING=0    - Relaxed CIS gate: report FUNCEXT but always accept (default: enforce IDE)"
-	@echo "  ATAPI=1             - Compile in the ATAPI handler (default: out; untested, no pass CIS gating till refactored)"
+	@echo "  ATAPI=0             - Omit the ATAPI handler (default: compiled, runtime off)"
 	@echo "  TOOLCHAIN_IMAGE=... - amiga-toolchain image the targets run in"
 	@echo ""
 	@echo "Note: every device build carries a tiny RTF_COLDSTART stub"
