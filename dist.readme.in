@@ -17,8 +17,15 @@ COMPONENTS IN THIS RELEASE
 WHAT'S NEW (@DATE@)
 =======================
 
-* compactflash.device 3.1 and compactflash.automount 2.2: removed the CRs
+* Added PCMCIA ATAPI CD/DVD drives, enabled with ATAPI 1 in cfd.prefs. The
+  disc mounts as CD0, HANDLER_ATAPI and the other <fs> keys choose its
+  handler, and ATAPI_SPEED sets the Gayle timing. It needs ptable.library
+  3.1.
+* compactflash.device 4.0 and compactflash.automount 2.2: removed the CRs
   left in the serial debug lines.
+* CFInfo 2.0 reports the ATAPI setting and an identified CD/DVD drive.
+* pcmciacheck 2.4: -cis says whether compactflash.device can drive the card
+  as ATAPI.
 
 REQUIREMENTS
 ============

@@ -3,20 +3,29 @@
 <!-- COMPONENTS:BEGIN -->
 _Components in this release_:
 
-- `compactflash.device 3.1-dev (11.12.2026)` _(new)_
+- `compactflash.device 4.0-dev (11.12.2026)` _(new)_
 - `compactflash.automount 2.2-dev (11.12.2026)` _(new)_
-- `ptable.library 3.0 (27.11.2026)`
-- `CFInfo 1.40 (03.10.2026)`
+- `ptable.library 3.1-dev (08.12.2026)` _(new)_
+- `CFInfo 2.0-dev (11.12.2026)` _(new)_
 - `pcmciaspeed 1.37 (03.10.2026)`
-- `pcmciacheck 2.3 (27.11.2026)`
-- `lsptres 1.3 (15.11.2026)`
+- `pcmciacheck 2.4-dev (11.12.2026)` _(new)_
+- `lsptres 1.4-dev (08.12.2026)` _(new)_
 <!-- COMPONENTS:END -->
 
-##### 'compactflash.device 3.1'
+##### 'compactflash.device 4.0'
+- Added PCMCIA ATAPI CD/DVD drives, enabled with `ATAPI 1` in `cfd.prefs`. The disc mounts as `CD0`, `HANDLER_ATAPI` and the other `<fs>` keys choose its handler, and `ATAPI_SPEED` sets the Gayle timing. It needs ptable.library 3.1.
 - Removed the CRs left in the serial debug lines.
 
 ##### 'compactflash.automount 2.2'
 - Removed the CRs left in the serial debug lines.
+
+#### Tools
+
+##### 'CFInfo 2.0'
+- Reports the ATAPI setting and an identified CD/DVD drive.
+
+##### 'pcmciacheck 2.4'
+- `-cis` says whether compactflash.device can drive the card as ATAPI.
 
 ## 20261127
 
