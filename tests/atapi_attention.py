@@ -102,6 +102,57 @@ def read_case(
         h.close()
 
 
+def refresh_case(image, eq, cpu, response, actual=18, key=6, pending=0):
+    """Execute TUR, sense decoding and capacity refresh; mock only packet I/O."""
+    h = HELPERS["Harness"](image, cpu)
+    calls = []
+    try:
+        h.mem.w32(UNIT + eq["CFU_DriveSize"], 100)
+        h.mem.w8(UNIT + eq["CFU_OptChanged"], pending)
+        h.mem.w_block(UNIT + eq["CFU_OptData"], b"\x06" * 36)
+
+        def raw():
+            req = h.cpu.r_reg(13)
+            opcode = h.mem.r8(h.mem.r32(req + 12))
+            calls.append(opcode)
+            if opcode == 0:
+                h.ret(45)
+            elif opcode == 3:
+                data = bytearray(18)
+                data[0], data[2], data[7] = response, key, 10
+                if response == 0x72:
+                    data[1], data[8], data[9] = 2, 0x80, 8
+                h.mem.w_block(h.mem.r32(req), bytes(data[:actual]))
+                h.mem.w32(req + 8, actual)
+                h.ret(0)
+            elif opcode == 0x25:
+                data = h.mem.r32(req)
+                h.mem.w32(data, 99)
+                h.mem.w32(data + 4, 2048)
+                h.mem.w32(req + 8, 8)
+                h.ret(0)
+            else:
+                raise AssertionError(opcode)
+
+        h.trap("_OptRaw", raw)
+        capacity = h.call("_OptRefresh")
+        return capacity, h.mem.r8(UNIT + eq["CFU_OptChanged"]), calls
+    finally:
+        h.close()
+
+
+REFRESH_CASES = [
+    ("current attention refreshes", dict(response=0x70), (100, 1, [0, 3, 37])),
+    ("VALID current attention refreshes", dict(response=0xF0), (100, 1, [0, 3, 37])),
+    ("not-ready stays absent", dict(response=0x70, key=2), (0, 0, [0, 3])),
+    ("descriptor ASC is not a key", dict(response=0x72), (0, 0, [0, 3])),
+    ("deferred attention is not current", dict(response=0x71), (0, 0, [0, 3])),
+    ("short sense ignores stale bytes", dict(response=0x70, actual=2), (0, 0, [0, 3])),
+    ("short descriptor stays absent", dict(response=0x72, actual=8), (0, 0, [0, 3])),
+    ("rejected sense preserves pending change", dict(response=0x71, pending=1), (0, 1, [0, 3])),
+]
+
+
 CASES = [
     ("medium changed: no reread", dict(asc=0x28), (1, 0, 29, 1, 0xCC)),
     ("reset: retry same block once", dict(asc=0x29), (2, 1, 0, 0, 0x5A)),
@@ -124,6 +175,11 @@ if __name__ == "__main__":
             HELPERS["E"].update(eq)
             for name, kwargs, expected in CASES:
                 result = read_case(image, eq, cpu, **kwargs)
+                ok = result == expected
+                failures += not ok
+                print(cpu, name, "PASS" if ok else "FAIL", result)
+            for name, kwargs, expected in REFRESH_CASES:
+                result = refresh_case(image, eq, cpu, **kwargs)
                 ok = result == expected
                 failures += not ok
                 print(cpu, name, "PASS" if ok else "FAIL", result)

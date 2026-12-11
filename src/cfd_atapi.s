@@ -1272,6 +1272,10 @@ _OptRefresh:
 	bne.s	_orf_absent
 	cmp.l	#14,CFU_OptReq+SCSI_Actual(a3)
 	blo.s	_orf_absent
+	move.b	CFU_OptData(a3),d0
+	and.b	#$7f,d0
+	cmp.b	#$70,d0		;only current fixed sense carries this key
+	bne.s	_orf_absent
 	move.b	CFU_OptData+2(a3),d0
 	and.b	#15,d0
 	cmp.b	#6,d0
