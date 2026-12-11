@@ -1,5 +1,5 @@
 ; the card leaves the slot until cardin, through uaelib function 120 of the
-; FS-UAE in the amiga-fsuae images; 20 (failed) on any other FS-UAE
+; emulator; 20 (failed) on an emulator without it
 UAELIB	= $f0ff60
 	move.w	UAELIB,d0
 	and.w	#$f000,d0

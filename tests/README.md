@@ -19,7 +19,7 @@ Sources assemble into temporary files; release binaries remain untouched.
 
 ## Integration tests
 
-AmigaOS and card insertion/removal run in FS-UAE: [integration/README.md](integration/README.md). PCMCIA timing needs real hardware.
+AmigaOS and card insertion/removal run in WinUAE: [integration/README.md](integration/README.md). PCMCIA timing needs real hardware.
 
 ## Writing a test
 

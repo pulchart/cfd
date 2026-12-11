@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Update tests/INVENTORY.md from the docstrings in tests/ and the FS-UAE
+"""Update tests/INVENTORY.md from the docstrings in tests/ and the integration
 scenarios in tests/integration/scenarios.yaml.
 
 Reads the sources with ast and the scenarios with a line parser, so it needs
@@ -72,7 +72,7 @@ def render():
     sc = scenarios()
     out += [
         "",
-        "### FS-UAE integration scenarios",
+        "### Integration scenarios",
         "",
         "Run by `make test-integration` from `integration/scenarios.yaml`; "
         "[integration/README.md](integration/README.md) describes the suite. "

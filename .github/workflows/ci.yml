@@ -156,7 +156,7 @@ jobs:
           } >>"$GITHUB_STEP_SUMMARY"
           exit "$rc"
 
-  # FS-UAE integration suite in the amiga-fsuae image of each OS (IT_IMAGE_* in the Makefile)
+  # integration suite in the amiga-winuae image of each OS (IT_IMAGE_* in the Makefile)
   integration:
     needs: [image, build]
     runs-on: ubuntu-latest
@@ -167,9 +167,9 @@ jobs:
       matrix:
         include:
           - os: aros
-            image: ghcr.io/pulchart/amiga-fsuae-aros:latest
+            image: ghcr.io/pulchart/amiga-winuae-aros:latest
           - os: apolloos
-            image: ghcr.io/pulchart/amiga-fsuae-apolloos:latest
+            image: ghcr.io/pulchart/amiga-winuae-apolloos:latest
     steps:
       - uses: actions/checkout@v7
         with:
@@ -213,7 +213,7 @@ jobs:
           path: |
             build/integration/${{ matrix.os }}/*/out/*.txt
             build/integration/${{ matrix.os }}/*/serial.txt
-            build/integration/${{ matrix.os }}/*/fsuae.log
+            build/integration/${{ matrix.os }}/*/winuae.log
 
   # the release archive from the build job's output, checked against it
   package:
