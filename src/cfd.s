@@ -1249,6 +1249,21 @@ bio_commands:
 	dc.w	0
 
 ;--- for Exec/AbortIO() ------------------------------------
+; Abort a request still queued at the unit port
+;
+; Input:
+;   a1 = &IORequest
+;
+; Output:
+;   d0 = &IORequest if aborted, else 0
+;   aborted request: removed from the port, IO_Actual = 0,
+;   IO_Error = IOERR_ABORTED, replied
+;
+; Notes:
+;   - Searches MP_MsgList under Forbid, a request the unit task already
+;     took is not touched
+;   - Preserves d2/a2/a6
+;
 
 AbortIO:
 	movem.l	d2/a2/a6,-(sp)
@@ -1457,6 +1472,18 @@ ku_end:
 
 ;*** the synchronous shit **********************************
 ;--- suspend all work --------------------------------------
+; Set CFUF_STOPPED, the unit task stops taking requests from its port
+;
+; Input:
+;   a3 = CFU pointer
+;
+; Output:
+;   d0 = 0
+;
+; Notes:
+;   - Sends no signal, the unit task tests the flag at _t_check
+;   - _Flush still aborts queued requests while stopped
+;
 
 _Stop:
 	or.w	#CFUF_STOPPED,CFU_Flags(a3)
@@ -1464,12 +1491,37 @@ _Stop:
 	rts
 
 ;--- reject pending requests -------------------------------
+; Set CFUF_FLUSH and signal the unit task
+;
+; Input:
+;   a3 = CFU pointer
+;
+; Output:
+;   d0 = 0
+;
+; Notes:
+;   - The unit task clears CFUF_FLUSH, then replies every request queued
+;     at its port with IO_Actual = 0, IO_Error = IOERR_ABORTED
+;   - Signals via _s_signal in _Start
+;
 
 _Flush:
 	or.w	#CFUF_FLUSH,CFU_Flags(a3)
 	bra.s	_s_signal
 
 ;--- go on now ---------------------------------------------
+; Clear CFUF_STOPPED and signal the unit task
+;
+; Input:
+;   a3 = CFU pointer
+;
+; Output:
+;   d0 = 0
+;
+; Notes:
+;   - Signal mask = CFU_Signals3 - CFU_Signals2, the unit port signal
+;   - _s_signal is also the tail of _Flush
+;
 
 _Start:
 	and.w	#~CFUF_STOPPED,CFU_Flags(a3)
@@ -1482,6 +1534,18 @@ _s_signal:
 	rts
 
 ;--- give NewStyleDevice information -----------------------
+; Fill a QueryResult for NSCMD_DEVICEQUERY
+;
+; Input:
+;   a2 = &IORequest, IO_Data = &QueryResult, IO_Length >= QR_Sizeof
+;
+; Output:
+;   d0 = 0, or IOERR_BADLENGTH for a short IO_Length or NULL IO_Data
+;   IO_Actual = QR_Sizeof
+;   QueryResult: DevQueryFormat 0, SizeAvailable QR_Sizeof,
+;   DeviceType 5 (NSDEVTYPE_TRACKDISK), DeviceSubType 0,
+;   SupportedCommands = bio_commands
+;
 
 _NSDInfo:
 	moveq.l	#IOERR_BADLENGTH,d0
@@ -1506,6 +1570,24 @@ _ni_end:
 	rts
 
 ;--- give geometry info ------------------------------------
+; Fill a DriveGeometry for the unit
+;
+; Input:
+;   a2 = &IORequest, IO_Data = &DriveGeometry, IO_Length = DG_Sizeof
+;   a3 = CFU pointer
+;
+; Output:
+;   d0 = 0 or IOERR_BADLENGTH
+;   IO_Actual = DG_Sizeof
+;
+; Notes:
+;   - DG_SectorSize = CFU_BlockSize, DG_TotalSectors = CFU_DriveSize
+;   - CHS from IDENTIFY heads and sectors per track when both non-zero,
+;     else cylinders = sectors, 1 head, 1 sector per track
+;   - DG_BufMemType = 1, DG_Flags = DG_REMOVABLE
+;   - DG_DeviceType = CFU_ConfigBlock byte 0 & $3f when CFU_PLength > 0,
+;     else 0
+;
 
 _GetGeometry:
 	moveq.l	#IOERR_BADLENGTH,d0
@@ -1565,6 +1647,20 @@ _gg_end:
 	rts
 
 ;--- Disk inserted? ----------------------------------------
+; Report whether a disk is present (TD_CHANGESTATE)
+;
+; Input:
+;   a2 = &IORequest
+;   a3 = CFU pointer
+;
+; Output:
+;   d0 = 0
+;   IO_Actual = 0 disk present (CFU_DriveSize non-zero), 1 no disk
+;
+; Notes:
+;   - CFU_CardReady = 0: IOF_QUICK cleared, the request put to the unit
+;     port and d0 not set, the unit task runs it again and replies
+;
 
 _ChangeState:
 	tst.w	CFU_CardReady(a3)
@@ -1587,6 +1683,15 @@ _cs_defer:
 	JMPEXEC PutMsg			;forward to daemon
 
 ;--- read only disk? ---------------------------------------
+; Report the disk as not write protected (TD_PROTSTATUS)
+;
+; Input:
+;   a2 = &IORequest
+;
+; Output:
+;   d0 = 0
+;   IO_Actual = 0
+;
 
 _ProtStatus:
 	moveq.l	#0,d0
@@ -1596,6 +1701,23 @@ Null:
 	rts
 
 ;--- add diskchange message client -------------------------
+; Register a disk change client (TD_ADDCHANGEINT)
+;
+; Input:
+;   a2 = &IORequest, IO_Data = &Interrupt, IO_Length = IS_Sizeof
+;   a3 = CFU pointer
+;   a4 = device base
+;
+; Output:
+;   d0 = 0, or IOERR_BADLENGTH for a wrong IO_Length or NULL IO_Data
+;   IO_Actual = IS_Sizeof
+;
+; Notes:
+;   - LN_Type = NT_MESSAGE, IOF_QUICK cleared, request added to the head
+;     of CFU_Clients under Forbid
+;   - LIB_OpenCnt + 1
+;   - NotifyClients calls IS_Code with a1 = IS_Data
+;
 
 _AddClient:
 	moveq.l	#IOERR_BADLENGTH,d0
@@ -1620,6 +1742,21 @@ _ac_end:
 	rts
 
 ;--- remove disk change message client ---------------------
+; Unregister a disk change client (TD_REMCHANGEINT)
+;
+; Input:
+;   a2 = &IORequest given to TD_ADDCHANGEINT
+;   a3 = CFU pointer
+;   a4 = device base
+;
+; Output:
+;   d0 = 0
+;
+; Notes:
+;   - Searches CFU_Clients under Forbid, when found: removed, IOF_QUICK
+;     cleared, replied, LIB_OpenCnt - 1
+;   - Not on the list: nothing changes
+;
 
 _RemClient:
 	CALLEXEC Forbid
@@ -1659,6 +1796,28 @@ _Write64:
 	bra.s	_r_start
 
 ;--- read data ---------------------------------------------
+; Read IO_Length bytes at a byte offset (CMD_READ, _Read64 NSCMD_TD_READ64)
+;
+; Input:
+;   a2 = &IORequest, IO_Offset, IO_Length, IO_Data = &buffer
+;        IO_Actual = offset bits 63-32 for _Read64, _Read clears it
+;   a3 = CFU pointer
+;
+; Output:
+;   d0.b = CFU_IOErr
+;   IO_Actual = bytes transferred
+;
+; Flow:
+;   1. a6 = _ReadBlocks (_Write/_Write64 enter _r_start with _WB2)
+;   2. block # and count: offset and IO_Length shifted by CFU_BlockShift,
+;      or divided by CFU_BlockSize when CFU_BlockShift < 0
+;   3. call a6 with d0 = block #, d1 = count, a1 = IO_Data
+;   4. blocks done times block size to IO_Actual
+;
+; Notes:
+;   - Called by the unit task
+;   - Preserves d2, changes a6
+;
 
 _Read:
 	clr.l	IO_Actual(a2)		;CMD_READ: high32 = 0 (32-bit only)
@@ -2090,6 +2249,20 @@ _cgc_end:
 	rts
 
 ;--- READ CAPACITY -----------------------------------------
+; SCSI READ CAPACITY: last block # and block size
+;
+; Input:
+;   a2 = &SCSICmd, SCSI_Data = &buffer, SCSI_Length >= 8
+;   a3 = CFU pointer
+;
+; Output:
+;   d0 = sense index << 8 + SCSI_Status:
+;        0 OK
+;        2, CFU_IOErr = IOERR_BADLENGTH: NULL SCSI_Data or SCSI_Length < 8
+;        $0202, CFU_IOErr = TDERR_DISKCHANGED: no disk (CFU_DriveSize = 0)
+;   buffer = CFU_DriveSize - 1, CFU_BlockSize (2 longs)
+;   SCSI_Actual = 8, also when no disk
+;
 
 _ReadCapacity:
 	move.l	(a2),d1			;SCSI_Data
@@ -2124,6 +2297,12 @@ _rca_nodisk:
 	bra.s	_rca_end
 
 ;--- WRITE06 -----------------------------------------------
+; SCSI WRITE(6): write blocks from SCSI_Data
+;
+; Notes:
+;   - Input and output as _Read06, but SCSIF_READ must be clear and
+;     _WB2 does the transfer
+;
 
 _Write06:
 	move.l	d2,-(sp)
@@ -2134,6 +2313,23 @@ _Write06:
 	bra.s	_r06_start
 
 ;--- READ06 ------------------------------------------------
+; SCSI READ(6): read blocks into SCSI_Data
+;
+; Input:
+;   a2 = &SCSICmd, SCSIF_READ set in SCSI_Flags, SCSI_Data = &buffer
+;   a3 = CFU pointer
+;   CDB: block # = 21 bits in bytes 1-3, count = byte 4 (0 = 256)
+;
+; Output:
+;   d0 = 0, or 2 when fewer blocks than the count were transferred
+;   d0 = 2, CFU_IOErr = IOERR_BADLENGTH: wrong SCSIF_READ or NULL SCSI_Data
+;   SCSI_Actual = blocks transferred * 512
+;
+; Notes:
+;   - Count clamped to SCSI_Length / 512
+;   - Body _r06_start shared with _Write06
+;   - Preserves d2, changes a6
+;
 
 _Read06:
 	move.l	d2,-(sp)
@@ -2184,6 +2380,12 @@ _r06_error:
 	bra.s	_r06_end
 
 ;--- WRITE10 -----------------------------------------------
+; SCSI WRITE(10): write blocks from SCSI_Data
+;
+; Notes:
+;   - Input and output as _Read10, but SCSIF_READ must be clear and
+;     _WB2 does the transfer
+;
 
 _Write10:
 	move.l	d2,-(sp)
@@ -2194,6 +2396,23 @@ _Write10:
 	bra.s	_r10_start
 
 ;--- READ10 ------------------------------------------------
+; SCSI READ(10): read blocks into SCSI_Data
+;
+; Input:
+;   a2 = &SCSICmd, SCSIF_READ set in SCSI_Flags, SCSI_Data = &buffer
+;   a3 = CFU pointer
+;   CDB: block # = bytes 2-5, count = bytes 7-8
+;
+; Output:
+;   d0 = 0, or 2 when fewer blocks than the count were transferred
+;   d0 = 2, CFU_IOErr = IOERR_BADLENGTH: wrong SCSIF_READ or NULL SCSI_Data
+;   SCSI_Actual = blocks transferred * 512
+;
+; Notes:
+;   - Count clamped to SCSI_Length / 512
+;   - Body _r10_start shared with _Write10
+;   - Preserves d2, changes a6
+;
 
 _Read10:
 	move.l	d2,-(sp)
@@ -3292,6 +3511,26 @@ MW_TAGBYTES	= 26*4			;13 TagItem pairs incl TAG_DONE
 ;   Pure event catcher: waits for the unit task's Signal, makes sure
 ;   dos.library is up, then runs one CF.MountWork process and waits for
 ;   its done-Signal (serialises workers; coalesced events just rerun).
+;
+; Input:
+;   TC_UserData of this task = &Unit (set by _SpawnMountAgent)
+;
+; Output:
+;   none, the task ends in RemTask (_ma_term or _ma_die)
+;   CFU_MountDone, CFU_MountSig = done and wake masks while running,
+;   cleared with CFU_MountAgent on exit
+;
+; Flow:
+;   1. AllocSignal the wake and done signals, fail -> _ma_die;
+;      publish CFU_MountDone, then CFU_MountSig
+;   2. CFUF_TERM set -> _ma_term
+;   3. CFD_BootDone clear: CFD_DosReady = 1, _MountAgentSignal to itself
+;   4. Wait for the wake signal; CFUF_TERM set -> _ma_term
+;   5. CFD_DosReady clear -> 4; open dos.library v36 once, fail -> 4
+;   6. CreateNewProc CF.MountWork (fake seglist -> _MountWorkEntry,
+;      8192 bytes stack, NP_WindowPtr -1), fail -> 4
+;   7. Wait for the done signal, back to 4
+;
 _MountAgentEntry:
 	move.l	(_AbsExecBase).w,a6
 	sub.l	a1,a1
@@ -3490,6 +3729,30 @@ _ma_fakeseg:
 ;-- _MountWorkEntry: the worker, a real DOS process. Looks up the
 ;   device by name (single unit), reconciles partition.resource against
 ;   the live card state via ptable.library v2, signals the agent, exits.
+;
+; Input:
+;   none, finds compactflash.device in the exec device list, unit = CFD_Unit
+;
+; Output:
+;   d0 = 0
+;
+; Flow:
+;   1. device or CFD_Unit missing -> return
+;   2. OpenLibrary ptable.library v2, fail -> 7
+;   3. AllocMem the CFG_SIZEOF config frame (a5), fail -> 6; _mwReadConfig
+;   4. CFU_DriveSize non-zero: ScanPartitions unit 0; CFG_AutoMount set:
+;      Delay MOUNT_SETTLE_TICKS; MountPartitions with CFG_MountCfg
+;      (MCUF_STAMPONLY set by _mwReadConfig when automount is off), -> 6
+;   5. CFU_DriveSize 0: Gayle card-detect ($DA8000 bit 6) set -> 6;
+;      else CFG_Prefixes empty -> MarkAbsent, else UnmountPartitions
+;   6. CloseLibrary ptable.library
+;   7. Signal CFU_MountAgent with CFU_MountDone when both are non-zero
+;   8. FreeMem the config frame
+;
+; Notes:
+;   - Preserves d2-d7/a2-a6
+;   - DEBUG build: bit 3 of the global FLAGS is ORed into CFU_OpenFlags
+;
 _MountWorkEntry:
 	movem.l	d2-d7/a2-a6,-(sp)
 	sub.l	a5,a5			;no config frame yet
@@ -4580,6 +4843,19 @@ dbg_mw_cfg_trunc:
 
 ;--- a Hack: cfd first -------------------------------------
 
+; Move the unit's card handle to the head of the card.resource handle list
+;
+; Input:
+;   a3 = CFU pointer
+;   a4 = device base
+;
+; Output:
+;   CFU_ActiveHacks bit 0 set when the handle was moved
+;
+; Notes:
+;   - Only with CFU_OpenFlags bit 0 set
+;   - List head found by following LN_Pred from CFU_CardHandle, under Disable
+;
 _CfdFirst:
 	movem.l	d2/a2,-(sp)
 	btst	#0,CFU_OpenFlags+1(a3)
@@ -4612,6 +4888,20 @@ _cfdf_end:
 
 ;--- another Hack: turn on socket --------------------------
 
+; Turn the PCMCIA socket on by writing 0 to $DA8000
+;
+; Input:
+;   a3 = CFU pointer
+;   a4 = device base
+;
+; Output:
+;   CFU_ActiveHacks bit 1 set when the socket was turned on
+;
+; Notes:
+;   - Only with CFU_OpenFlags bit 0 set and $DA8000 bit 0 set (socket off)
+;   - Skipped when an exec MemHeader overlaps $600000-$A5FFFF
+;     (memory list scanned under Disable)
+;
 _SocketOn:
 	move.l	d2,-(sp)
 	btst	#0,CFU_OpenFlags+1(a3)
@@ -4652,6 +4942,19 @@ _so_end:
 
 ;--- setup adaptor -----------------------------------------
 
+; Enable the card IRQ and digital audio, disable write protect
+;
+; Input:
+;   a2 = &CFU_CardHandle (bit 2 path only)
+;   a3 = CFU pointer
+;   a4 = device base (bit 2 path only)
+;
+; Notes:
+;   - CFU_OpenFlags bit 2 clear: writes $DA8000 and sets CARD_INTF_IRQ in
+;     $DAA000 directly; nothing when $DA8000 bit 0 is set (socket off)
+;   - CFU_OpenFlags bit 2 set: CardMiscControl; IRQ (with CARD_INTF_SETCLR)
+;     only on card.resource V39+
+;
 ConfigureHBA:
 	btst	#2,CFU_OpenFlags+1(a3)
 	bne.s	ch_compatibility
@@ -5063,6 +5366,21 @@ wr_2:
 
 ;--- reset wait signal -------------------------------------
 
+; Clear the wait signal and acknowledge the card status change
+;
+; Input:
+;   a3 = CFU pointer
+;   a4 = device base
+;
+; Output:
+;   CFU_Signals2 signals cleared (SetSignal)
+;   CFU_WatchTimer = -1
+;   $0F written to offset 4 of CFU_ConfigAddr (acknowledge status)
+;   CFU_EventFlags bit 2 cleared
+;
+; Notes:
+;   - WaitReady enters at cws_end after its Wait, skipping SetSignal
+;
 ClearWaitSignal:
 	move.l	CFU_Signals2(a3),d1
 	moveq.l	#0,d0
