@@ -1,6 +1,30 @@
-## 20261127
+## 20261218-dev
 
 <!-- COMPONENTS:BEGIN -->
+_Components in this release_:
+
+- `compactflash.device 3.1-dev (18.12.2026)` _(new)_
+- `compactflash.automount 2.2-dev (18.12.2026)` _(new)_
+- `ptable.library 3.1 (12.12.2026)` _(new)_
+- `CFInfo 1.40 (03.10.2026)`
+- `pcmciaspeed 1.37 (03.10.2026)`
+- `pcmciacheck 2.4-dev (18.12.2026)` _(new)_
+- `lsptres 1.4 (12.12.2026)` _(new)_
+<!-- COMPONENTS:END -->
+
+##### 'compactflash.device 3.1'
+- Removed the CRs left in the serial debug lines.
+
+##### 'compactflash.automount 2.2'
+- Removed the CRs left in the serial debug lines.
+
+#### Tools
+
+##### 'pcmciacheck 2.4'
+- `-cis` shows the right speed for extended CIS timings in the 10ms range.
+
+## 20261127
+
 _Components in this release_:
 
 - `compactflash.device 3.0 (27.11.2026)` _(new)_
@@ -10,7 +34,6 @@ _Components in this release_:
 - `pcmciaspeed 1.37 (03.10.2026)`
 - `pcmciacheck 2.3 (27.11.2026)` _(new)_
 - `lsptres 1.3 (15.11.2026)`
-<!-- COMPONENTS:END -->
 
 ##### 'compactflash.device 3.0'
 - Version 1.34 fixed newer cards that were not identified, but **why the fix worked stayed a mystery for more than a year**. **It turned out to work only by a side effect**, and a correct fix replaces it now.
