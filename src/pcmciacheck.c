@@ -1526,7 +1526,7 @@ static ULONG DecodeExtSpeed(UBYTE b)
 
     if (m == 0) return 0;
 
-    return (ULONG)m * u / 100UL;
+    return (ULONG)m * (u / 10UL) / 10UL;
 }
 
 /* CISTPL_DEVICE size byte: bits 7..3 = (address_units - 1), bits
