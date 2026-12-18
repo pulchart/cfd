@@ -93,6 +93,7 @@ def automount(r):
         ("CONTROL_FAT on the row", "-d-D+q" in pt_row(r, 0, "CF0")),
         ("payload read back", read_ok(r, 0)),
         ("written file on the image", r.image_file("up.bin") == r.up),
+        ("identified as ATA, not weighed as a drive", r.ata_only()),
     ]
 
 
@@ -100,6 +101,7 @@ def automount_off(r):
     return [
         ("CF0: not mounted", not info_has(r, 0, "CF0")),
         ("no mount in lsptres", "M-" not in pt_row(r, 0, "CF0")),
+        ("identified as ATA, not weighed as a drive", r.ata_only()),
     ]
 
 
