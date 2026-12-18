@@ -55,11 +55,14 @@ struct CFDConfig {
     UWORD multi_size_rw;    /* offset 8-9: actual multi-sector used */
     UBYTE receive_mode;     /* offset 10: read transfer mode */
     UBYTE write_mode;       /* offset 11: write transfer mode */
-    /* Future fields may be added here - check struct_size */
+    UBYTE atapi_bound;      /* offset 12: unit bound to the ATAPI wiring */
+    UBYTE optical;          /* offset 13: an ATAPI CD/DVD was identified */
+    UBYTE atapi_on;         /* offset 14: the ATAPI setting */
+    UBYTE atapi_wiring;     /* offset 15: 0 none, 1 supported, 2 not */
 };
 
 #define CFD_CONFIG_SIZE_V137 12   /* v1.37 structure size */
-#define CFD_CONFIG_BUFFER_SIZE 64 /* request larger buffer for future compat */
+#define CFD_CONFIG_BUFFER_SIZE 512 /* request larger buffer for future compat */
 
 /* IDENTIFY data word offsets */
 #define ID_CONFIG       0   /* General configuration */
@@ -160,6 +163,10 @@ BOOL DoGetConfig(struct CFDConfig *config)
 
     /* Copy only what we understand (our struct size) */
     memcpy(config, data_buf, sizeof(struct CFDConfig));
+    if (config->struct_size > scsi_cmd->scsi_Actual)
+        config->struct_size = scsi_cmd->scsi_Actual;
+    if (config->struct_size > sizeof(struct CFDConfig))
+        config->struct_size = sizeof(struct CFDConfig);
     return TRUE;
 }
 
@@ -192,6 +199,7 @@ void PrintCardInfo(UWORD *id)
     char model[41], serial[21], firmware[9];
     ULONG sectors;
     UWORD config, caps, pio_modes, multi;
+    int is_atapi;
 
     GetIDString(id, ID_MODEL, 20, model);
     GetIDString(id, ID_SERIAL, 10, serial);
@@ -203,20 +211,28 @@ void PrintCardInfo(UWORD *id)
     multi = id[ID_MAXMULTI] & 0xFF;
     sectors = GetIDLong(id, ID_LBA_SECTORS);
 
+    /* An ATAPI drive answers IDENTIFY PACKET, which carries no capacity,
+     * geometry or CompactFlash timing. Printing those fields anyway gave
+     * zeroes and blanks that read as a fault. */
+    is_atapi = ((config & 0xFFF0) != 0x8480) && (config & 0x8000);
+
     pout("\n");
-    pout("=== CompactFlash Card Information ===\n");
+    pout(is_atapi ? "=== ATAPI Drive Information ===\n"
+                  : "=== CompactFlash Card Information ===\n");
     pout("\n");
     pout("Model:      %s\n", model);
     pout("Serial:     %s\n", serial);
     pout("Firmware:   %s\n", firmware);
     pout("\n");
 
-    pout("=== Capacity ===\n");
-    pout("Size:       ");
-    PrintSize(sectors);
-    pout("Geometry:   %u cyl, %u heads, %u sectors/track\n",
-           id[ID_CYLS], id[ID_HEADS], id[ID_SECTORS]);
-    pout("\n");
+    if (!is_atapi) {
+        pout("=== Capacity ===\n");
+        pout("Size:       ");
+        PrintSize(sectors);
+        pout("Geometry:   %u cyl, %u heads, %u sectors/track\n",
+               id[ID_CYLS], id[ID_HEADS], id[ID_SECTORS]);
+        pout("\n");
+    }
 
     pout("=== Capabilities ===\n");
     pout("LBA:        %s\n", (caps & 0x0200) ? "Yes" : "No");
@@ -231,10 +247,12 @@ void PrintCardInfo(UWORD *id)
     pout("\n");
 
     /* Multi-sector */
-    if (multi > 0) {
-        pout("Multi-sect: Max %u sectors/interrupt\n", multi);
-    } else {
-        pout("Multi-sect: Not supported\n");
+    if (!is_atapi) {
+        if (multi > 0) {
+            pout("Multi-sect: Max %u sectors/interrupt\n", multi);
+        } else {
+            pout("Multi-sect: Not supported\n");
+        }
     }
 
     /* UDMA modes */
@@ -303,49 +321,53 @@ void PrintCardInfo(UWORD *id)
         pout("(not reported by card)\n");
     }
 
-    /* CF Advanced True IDE Timing (Word 163) */
-    pout("\n");
-    pout("=== CF True IDE Timing (Word 163) ===\n");
-    if (id[ID_CFA_IDE] & 0x8000) {
-        UWORD ide = id[ID_CFA_IDE];
-        UWORD pio_no_iordy = ide & 0x07;
-        UWORD pio_iordy = (ide >> 3) & 0x07;
-        UWORD mdma_max = (ide >> 6) & 0x07;
+    if (!is_atapi) {
+        /* CF Advanced True IDE Timing (Word 163) */
+        pout("\n");
+        pout("=== CF True IDE Timing (Word 163) ===\n");
+        if (id[ID_CFA_IDE] & 0x8000) {
+            UWORD ide = id[ID_CFA_IDE];
+            UWORD pio_no_iordy = ide & 0x07;
+            UWORD pio_iordy = (ide >> 3) & 0x07;
+            UWORD mdma_max = (ide >> 6) & 0x07;
 
-        /* PIO mode to cycle time lookup */
-        static const char *pio_ns[] = {"600", "383", "240", "180", "120", "100", "80", "?"};
+            /* PIO mode to cycle time lookup */
+            static const char *pio_ns[] = {"600", "383", "240", "180", "120", "100", "80", "?"};
 
-        pout("PIO (no IORDY): max=%u (%sns cycle)\n",
-               (unsigned)pio_no_iordy, pio_ns[pio_no_iordy]);
-        pout("PIO (IORDY):    max=%u (%sns cycle)\n",
-               (unsigned)pio_iordy, pio_ns[pio_iordy]);
-        if (mdma_max > 0)
-            pout("Multiword DMA:  max=%u\n", (unsigned)mdma_max);
-    } else {
-        pout("(not reported by card)\n");
+            pout("PIO (no IORDY): max=%u (%sns cycle)\n",
+                   (unsigned)pio_no_iordy, pio_ns[pio_no_iordy]);
+            pout("PIO (IORDY):    max=%u (%sns cycle)\n",
+                   (unsigned)pio_iordy, pio_ns[pio_iordy]);
+            if (mdma_max > 0)
+                pout("Multiword DMA:  max=%u\n", (unsigned)mdma_max);
+        } else {
+            pout("(not reported by card)\n");
+        }
+
     }
+    if (!is_atapi) {
+        /* CF Advanced PCMCIA Timing (Word 164) */
+        pout("\n");
+        pout("=== CF PCMCIA Timing (Word 164) ===\n");
+        if (id[ID_CFA_TIMING] & 0x8000) {
+            UWORD timing = id[ID_CFA_TIMING];
+            UWORD mem_max = timing & 0x07;
+            UWORD mem_cur = (timing >> 3) & 0x07;
+            UWORD io_max = (timing >> 6) & 0x07;
+            UWORD io_cur = (timing >> 9) & 0x07;
 
-    /* CF Advanced PCMCIA Timing (Word 164) */
-    pout("\n");
-    pout("=== CF PCMCIA Timing (Word 164) ===\n");
-    if (id[ID_CFA_TIMING] & 0x8000) {
-        UWORD timing = id[ID_CFA_TIMING];
-        UWORD mem_max = timing & 0x07;
-        UWORD mem_cur = (timing >> 3) & 0x07;
-        UWORD io_max = (timing >> 6) & 0x07;
-        UWORD io_cur = (timing >> 9) & 0x07;
+            /* Timing mode to nanoseconds lookup (modes 6-7 are vendor-specific) */
+            static const char *mode_ns[] = {"600", "250", "150", "100", "80", "50", "?", "?"};
 
-        /* Timing mode to nanoseconds lookup (modes 6-7 are vendor-specific) */
-        static const char *mode_ns[] = {"600", "250", "150", "100", "80", "50", "?", "?"};
-
-        pout("Memory Mode:  max=%u (%sns), current=%u (%sns)\n",
-               (unsigned)mem_max, mode_ns[mem_max], 
-               (unsigned)mem_cur, mode_ns[mem_cur]);
-        pout("I/O Mode:     max=%u (%sns), current=%u (%sns)\n",
-               (unsigned)io_max, mode_ns[io_max],
-               (unsigned)io_cur, mode_ns[io_cur]);
-    } else {
-        pout("(not reported by card)\n");
+            pout("Memory Mode:  max=%u (%sns), current=%u (%sns)\n",
+                   (unsigned)mem_max, mode_ns[mem_max], 
+                   (unsigned)mem_cur, mode_ns[mem_cur]);
+            pout("I/O Mode:     max=%u (%sns), current=%u (%sns)\n",
+                   (unsigned)io_max, mode_ns[io_max],
+                   (unsigned)io_cur, mode_ns[io_cur]);
+        } else {
+            pout("(not reported by card)\n");
+        }
     }
 
     /* Gayle timing register - actual hardware setting */
@@ -375,6 +397,14 @@ void PrintDriverConfig(struct CFDConfig *cfg)
     pout("\n");
     pout("=== Driver Configuration ===\n");
     pout("Driver Ver:   %u.%u\n", cfg->version_major, cfg->version_minor);
+    if (cfg->struct_size >= 16) {
+        pout("ATAPI:        %s\n", cfg->atapi_on ? "on" : "off");
+        if (cfg->atapi_wiring)
+            pout("ATAPI wiring: %s\n",
+                 cfg->atapi_wiring == 1 ? "supported" : "unsupported");
+        if (cfg->atapi_wiring == 1)
+            pout("CD/DVD drive: %s\n", cfg->optical ? "yes" : "no");
+    }
     pout("Mount Flags:  %u (", cfg->open_flags);
     if (cfg->open_flags == 0) {
         pout("none");
@@ -388,7 +418,9 @@ void PrintDriverConfig(struct CFDConfig *cfg)
         if (cfg->open_flags & 32) { pout("%sno_autodetect", first ? "" : ", "); first = 0; }
     }
     pout(")\n");
-    pout("Multi-sect:   FW=%u, Used=%u\n", cfg->multi_size, cfg->multi_size_rw);
+    /* multi-sector transfers are an ATA notion; a packet drive has none */
+    if (!cfg->atapi_bound)
+        pout("Multi-sect:   FW=%u, Used=%u\n", cfg->multi_size, cfg->multi_size_rw);
 
     /* Transfer modes - combined R/W display */
     {
@@ -480,6 +512,15 @@ int main(int argc, char **argv)
 
     pout("Device:     %s unit %d\n", DEVICE_NAME, unit);
 
+    /* Get driver config (v1.37+) - optional, don't fail if not supported */
+    {
+        struct CFDConfig cfg;
+        if (DoGetConfig(&cfg)) {
+            PrintDriverConfig(&cfg);
+        }
+    }
+
+
     /* Test unit ready */
     if (!DoTestUnitReady()) {
         pout("Error: Card not ready\n");
@@ -498,13 +539,6 @@ int main(int argc, char **argv)
     /* Print information */
     PrintCardInfo((UWORD *)data_buf);
 
-    /* Get driver config (v1.37+) - optional, don't fail if not supported */
-    {
-        struct CFDConfig cfg;
-        if (DoGetConfig(&cfg)) {
-            PrintDriverConfig(&cfg);
-        }
-    }
 
     Cleanup();
     return 0;

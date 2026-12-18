@@ -302,6 +302,12 @@ class Result:
                            capture_output=True, env=dict(os.environ, MTOOLS_SKIP_CHECK="1"))  # fmt: skip
         return r.stdout if r.returncode == 0 else None
 
+    def ata_only(self):
+        """CFInfo reports an ATA card and the driver never weighed it as an ATAPI drive."""
+        info = self.text("cfinfo.txt")
+        weighed = any(t in self.serial for t in ("ATAPI cor/io/ctl", "ATAPI drive in the slot"))
+        return "Type:       ATA" in info and "ATAPI wiring" not in info and not weighed
+
     def serial_order(self, *marks):
         pos = 0
         for m in marks:

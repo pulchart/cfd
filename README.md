@@ -56,10 +56,10 @@ By hand:
 
 | Flavour | CPU Tier | File | Size |
 |---------|------|------|------|
-| full | 68020+ | full/68020/devs/compactflash.device | ~15 KB |
-| small | 68020+ | small/68020/devs/compactflash.device | ~11 KB |
-| full | 68000+ | full/68000/devs/compactflash.device | ~15 KB |
-| small | 68000+ | small/68000/devs/compactflash.device | ~11 KB |
+| full | 68020+ | full/68020/devs/compactflash.device | ~19 KB |
+| small | 68020+ | small/68020/devs/compactflash.device | ~15 KB |
+| full | 68000+ | full/68000/devs/compactflash.device | ~20 KB |
+| small | 68000+ | small/68000/devs/compactflash.device | ~15 KB |
 
 full: serial debug output (`Flags = 8`). small: no debug code.
 
@@ -78,7 +78,7 @@ Copy cfd/ENVARC/cfd.prefs to ENV:cfd.prefs
 
 Automount is **on by default everywhere** (ROM-resident and file-based alike); disable it with `AUTOMOUNT 0` in `ENV:cfd.prefs` (see the example config above). Removing a card fully unmounts all supported filesystems by default; `UNMOUNT <names>` restricts it and `UNMOUNT NONE` keeps the handlers. The resident driver re-reads that file on every card insert and removal.
 
-The per-filesystem config keys (`UNMOUNT` and the `<fs>` keys `FLAGS_`, `CONTROL_`, `HANDLER_`, `DOSTYPE_`, `FORCE_`, `STACK_`, `PRI_`) accept only `DOS`, `FFS`, `SFS`, `PFS` and `FAT`. Any other name is silently ignored. See [docs/automount.md](docs/automount.md) for the full config reference.
+The per-filesystem config keys (`UNMOUNT` and the `<fs>` keys `FLAGS_`, `CONTROL_`, `HANDLER_`, `DOSTYPE_`, `FORCE_`, `STACK_`, `PRI_`) accept only `DOS`, `FFS`, `SFS`, `PFS`, `FAT` and `ATAPI`. Any other name is silently ignored. See [docs/automount.md](docs/automount.md) for the full config reference.
 
 `compactflash.automount` provides the boot/automount bringup: in a ROM it gives cold-boot autoboot and opens the device after DOS so the automount agent runs; on disk you get the same run-time automount (hot-swap) by adding it to your startup-sequence with:
 ```
@@ -158,6 +158,8 @@ Use a adapter `DB-25 Female to DB-9 Male`, the adapter uses Straight-Through con
 #### Monitoring Serial Output
 
 Once the hardware is connected, monitor the serial port (e.g., `screen /dev/ttyUSB0 9600`, `minicom -b 9600 -o -D /dev/ttyUSB0`, `putty`) on remote computer to see online initialization process.
+
+Lines end with a line feed only, so turn on the terminal's own carriage return: `Implicit CR in every LF` in PuTTY, `Add carriage return` in minicom, `add-cr` in most others.
 
 Cold boot (ROM-resident `compactflash.automount` + `ptable.library`, RDB-partitioned card). The `[CFD] boot:` lines come from `compactflash.automount`, the `[PT]` lines from `ptable.library`:
 ```
@@ -305,41 +307,104 @@ Decision flow:
 
 ```mermaid
 flowchart TD
-    Start["Card reset<br/>voltage"] --> Ident["CISTPL_DEVICE type 0x0D/0x05?<br/>(else CISTPL_FUNCID 0x04)"]
+    Own["Socket ours?<br/>BeginCardAccess"] --> Start["Card reset<br/>voltage"]
+    Own -->|no| Reject["REJECT<br/>ReleaseCard"]
+    Start --> Ident["CISTPL_DEVICE type 0x0D/0x05?<br/>(else CISTPL_FUNCID 0x04)"]
     Ident -->|no| Again["1 s passed?"]
     Ident --> FuncExt["CISTPL_FUNCEXT<br/>Disk Interface = IDE?<br/>10x retry"]
     FuncExt -->|no| Again
     Again -->|"no: wait 40 ms"| Ident
-    Again -->|yes| Reject["REJECT<br/>ReleaseCard"]
     FuncExt --> CfgAddr["CISTPL_CONFIG addr<br/>10x retry<br/>fallback 0x200"]
-    CfgAddr -->|out of range| Reject
     CfgAddr --> Identify["IDENTIFY DEVICE"]
+    CfgAddr -->|out of range| Reject2["REJECT<br/>ReleaseCard"]
+    Again -->|yes| Atapi["ATAPI decision, see below<br/>(REJECT without ATAPI)"]
 ```
 
-A card can report READY after the reset before its CIS is valid, so no tuple is found or tuples read only partly. A rejected gate is therefore read again every 40 ms, and the card is released only when it is still rejected 1 s after the gate started.
+A card can report READY after the reset before its CIS is valid, so no tuple is found or tuples read only partly. A rejected gate is therefore read again every 40 ms, and only a card still rejected 1 s after the gate started goes on to the ATAPI decision below, or is released when the driver is built without ATAPI.
 
-**Stage 2 - classification, after IDE / CCR registers are modified:**
+**Stage 2 - ATA classification, after the CCR and IDE registers are set up:**
 
 ```mermaid
 flowchart TD
     Identify["IDENTIFY DEVICE"] --> Answer["status: DRQ or ERR<br/>within 2 s?"]
     Answer -->|"ready, no DRQ or ERR"| Identify
-    Answer -->|no| RejectTimeout["REJECT<br/>timeout"]
+    Answer -->|no| Release["REJECT<br/>ReleaseCard"]
     Answer -->|ERR or DF| Packet["IDENTIFY PACKET DEVICE"]
-    Packet -->|"ERR or no answer"| RejectTimeout
+    Packet -->|"ERR or no answer"| Release
     Packet -->|DRQ| Data
     Answer -->|DRQ| Data["512 bytes read twice<br/>equal, no repeated pattern?"]
-    Data -->|no| RejectData["REJECT<br/>data mismatch"]
-    Data -->|yes| Kind["ATA or ATAPI?"]
-    Kind -->|ATA| Accept["ACCEPT"]
-    Kind -->|ATAPI| AtapiBranch["ATAPI build flag?"]
-    AtapiBranch -->|yes| Iatapi["_t_iatapi handler"]
-    AtapiBranch -->|no| RejectAtapi["REJECT"]
+    Data -->|no| Release
+    Data -->|yes| AtaResult["ATA result?"]
+    AtaResult -->|yes| Accept["ACCEPT<br/>card is a disk"]
+    AtaResult -->|no| Release
 ```
 
 IDENTIFY ends on DRQ, ERR or DF in the status register, which the driver reads itself after every wake-up. The whole identification has 2 s. A card that turns ready without any of them has dropped the command, as an SD-to-CF adapter does until it is ready itself, and gets it again. Whether the read worked is decided by the data, not by the status. Some cards leave DRQ set after the 512-byte block, and that alone does not reject them.
 
-The CIS gate is the primary disk-vs-not-disk filter; an ATAPI signature returned by `IDENTIFY DEVICE` after CIS accept is handled by the ATAPI build flag (default 0 releases the card so a dedicated ATAPI driver can claim it; `ATAPI=1` routes ATAPI cards through `_t_iatapi`). See [ATAPI status](#atapi-status) for details.
+A card the ATA gate still refuses after that second is checked as an ATAPI drive. The check reads only attribute memory and has three outcomes:
+
+```mermaid
+flowchart TD
+    Refused["ATA gate: REJECT"] --> Walk["Walk CIS to END<br/>CONFIG, CFTABLE_ENTRY"]
+    Walk --> Wiring["An entry we can drive?<br/>option register<br/>8 taskfile registers<br/>2 control<br/>16-bit I/O"]
+    Wiring -->|yes| Setting["ATAPI switched on?"]
+    Setting -->|yes| Packet["IDENTIFY PACKET<br/>CD/DVD INQUIRY"]
+    Packet -->|passes| Optical["ATAPI drive"]
+    Packet -->|fails| Release2["ReleaseCard"]
+    Setting -->|no| Release["ReleaseCard<br/>no ATAPI setup"]
+    Wiring -->|no| Reject["REJECT<br/>ReleaseCard"]
+```
+
+The driver takes the addresses from the card's configuration entry. The entry must have an option register and ranges of eight and two registers over 16-bit I/O, or the card is released. A card whose CIS claims an IDE disk always goes the ATA way, even an ATAPI adapter, and is released when IDENTIFY shows it is ATAPI. With ATAPI off, a card the driver could drive is released before any ATAPI register is written.
+
+Tuples may come in any order, except that a `CISTPL_CFTABLE_ENTRY` before its `CISTPL_CONFIG` is skipped. No known card orders them that way, and such a card is released rather than misread.
+
+Serial debug builds report an ATA accept as:
+
+```text
+[CFD] CIS gate
+[CFD] ..DEVICE: type=0x0D speed=80ns size=0x00000800
+[CFD] ..FUNCEXT: link=0x03, type=0x02, ifc=0x0C
+[CFD] ..FUNCEXT: link=0x02, type=0x01, ifc=0x01
+[CFD] ..RESULT: accept
+[CFD] ..CONFIG: addr=0x00000200
+[CFD] RW test
+[CFD] ..done, transfer mode: WORD
+[CFD] Getting IDE ID ... done (ATA)
+```
+
+With ATAPI on, a drive the ATA gate refused logs the name from its CIS. The name is only shown, not checked:
+
+```text
+[CFD] CIS gate
+[CFD] ..DEVICE: type=0x00 ...
+[CFD] ATAPI allowed: "PCMCIA" "CD-ROM" "I2"
+[CFD] CD/DVD blocks (2048): 0
+[CFD] Card identified OK
+```
+
+With ATAPI off, a drive the driver could drive is released:
+
+```text
+[CFD] CIS gate
+[CFD] ..DEVICE: type=0x00 ...
+[CFD] ATAPI drive in the slot, the setting is off: card released
+```
+
+A card with neither an IDE FUNCEXT nor a wiring the driver can drive is released after 1 s of gate reads. `..CONFIG:` does not appear, because the address parser only runs for accepted cards:
+
+```text
+[CFD] CIS gate
+[CFD] ..DEVICE: type=0x0D ...
+[CFD] ..FUNCEXT: absent
+[CFD] ..not valid yet, reading the CIS again
+[CFD] ..DEVICE: type=0x0D ...
+[CFD] ..FUNCEXT: absent
+...
+[CFD] ..RESULT: reject -> ReleaseCard
+```
+
+See [ATAPI status](#atapi-status).
 
 `CISTPL_DEVICE` type values shown in `[CFD] ..DEVICE: type=0x..`:
 
@@ -404,41 +469,25 @@ For cards rejected earlier in the gate (bad CISTPL_DEVICE type, non-disk FUNCID)
 
 ## ATAPI status
 
-`compactflash.device` does not support ATAPI devices (CD-ROM, DVD, Zip, etc.) in the default build. The gate that decides what cfd handles works in two stages:
-
-1. **CIS gate** (before any I/O): `CISTPL_DEVICE` / `CISTPL_FUNCID` / `CISTPL_FUNCEXT` are read and validated. Cards without a well-formed Disk Interface FUNCEXT declaring IDE are rejected here, before any Card Configuration Register access. The FUNCEXT read is retried up to 10 times to tolerate hardware whose attribute-memory reads are unstable (e.g. A1200 + ACA1234), and a rejected gate is read again for up to 1 s. Only after the gate accepts does the driver parse `CISTPL_CONFIG` (10x retry, fallback `$200`) to locate the CCR. See [CIS gate decision](#cis-gate-decision) above.
-2. **Post-IDENTIFY classification**: if a card passes the CIS gate and `IDENTIFY DEVICE` returns the ATAPI signature (`d0=2`, or word-0 bit 15 set), the card is released so a dedicated ATAPI driver such as `telmexatapi.device` (from Aminet `IDEfix97`) can claim it.
-
-Serial debug builds log an ATA accept as:
+ATAPI support is compiled by default and off at runtime. Switch it on in `ENV:cfd.prefs` and `ENVARC:cfd.prefs`:
 
 ```text
-[CFD] Setting voltage
-[CFD] Voltage: 5V
-[CFD] CIS gate
-[CFD] ..DEVICE: type=0x0D speed=720ns size=0x00000000
-[CFD] ..FUNCEXT: link=0x02, type=0x01, ifc=0x01
-[CFD] ..RESULT: accept
-[CFD] ..CONFIG: addr=0x00000200
-[CFD] RW test
-[CFD] ..done, transfer mode: WORD
-[CFD] Getting IDE ID ... done (ATA)
+ATAPI 1
 ```
 
-A card without IDE FUNCEXT (e.g. Telmex ATAPI) rejects after 1 s of gate reads. `..CONFIG:` does not appear because the parser only runs on accepted cards:
+It stays off with `ATAPI 0`, without the line, with a malformed value, with a repeated `ATAPI` line or when `cfd.prefs` filled its buffer. The retired keys `ATAPI_PROFILE` and `ATAPI_ALLOW` do not switch it on, the driver only reports that it saw them.
 
-```text
-[CFD] Voltage: 5V
-[CFD] CIS gate
-[CFD] ..DEVICE: type=0x0D ...
-[CFD] ..FUNCEXT: absent
-[CFD] ..not valid yet, reading the CIS again
-[CFD] ..DEVICE: type=0x0D ...
-[CFD] ..FUNCEXT: absent
-...
-[CFD] ..RESULT: reject -> ReleaseCard
-```
+The driver does not look for a particular drive. It drives a card whose CIS describes the wiring shown in the [CIS gate decision](#cis-gate-decision). `pcmciacheck -cis` says which case a card is, and CFInfo reports the setting and the wiring for the running driver.
 
-An ATAPI implementation has lived in `compactflash.device` since the early 2000s (see the v1.15 entry in the [History](#history) table), but it has no real-world user and is untested. The code is preserved behind the `make ATAPI=1` build flag for future refactoring. Since v1.44 the release default is ATAPI free. The handler (`_t_iatapi`, `_Packet`, `_rb_scsi`, `_wb_scsi`, `_sc_atapi`, `ATAPIPoll`, `ATAPISize`, `_MediaStatus`) is compiled in by `make ATAPI=1`, which routes ATAPI cards through `_t_iatapi` instead of releasing them. If an ATAPI device turns up that needs `compactflash.device` to handle it directly, the path can be brought back after proper testing and CIS gate refactoring.
+It is tested with one drive, the PCMCIA CD-ROM I2. Reports of other drives, whether the driver works with them or not, are welcome as an [issue](https://github.com/pulchart/cfd/issues). Include the drive's name, the `pcmciacheck -cis` output, a picture of the drive and its label, and a link to where it is sold. For a drive that does not come up, attach the serial log of a full build with `FLAGS 8`.
+
+The disc is mounted by a filesystem registered for DosType `CD01`, such as a ROM-resident one, or else by the file `HANDLER_ATAPI` names. `FORCE_ATAPI 1` prefers that file. With neither, the disc is published but not mounted. `ATAPI_SPEED` overrides the Gayle timing, `100`, `150`, `250` or `720` ns, default 720. `L:ODFileSystem` is recommended because it accepts `ACTION_DIE`, so removing the drive retires its node. `L:CDFileSystem` also reads the medium but refuses `ACTION_DIE`, and its node is then kept and marked absent rather than forced out.
+
+Supported are read-only data CDs and DVDs with 2048-byte sectors, once DOS runs. An empty drive stays attached and polling notices a new disc. Raw SCSI commands pass through. Booting from the drive, audio playback and recording are not part of this release.
+
+With ptable.library 3.1, automount publishes the whole disc as one entry, `CD0` with DosType `CD01`. The handler that mounts it recognises the filesystem on the disc. See [ATAPI configuration](docs/automount.md#cd-and-dvd).
+
+`make ATAPI=0` omits ATAPI support. Full builds with mount `FLAGS 8` report the identity, capacity or failed identify stage: 1 configuration/access, 2 drive selection, 3 IDENTIFY DRQ, 4 IDENTIFY validation, 5 INQUIRY. `ATAPI_TRACE=1` adds the first 16 CIS bytes and taskfile byte/lane/word reads. Tracing reads only the configuration in use.
 
 ## IO path dispatch
 
