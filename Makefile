@@ -201,7 +201,8 @@ test-integration:
 else
 
 # -I $(PTABLE_SRC) lets the driver resolve the submodule's ptable_pub.i.
-VASMFLAGS = -Fhunkexe -nosym $(DEFINITIONS) -I $(PTABLE_SRC)
+# -opt-allbra shortens sized branches too.
+VASMFLAGS = -Fhunkexe -nosym -opt-allbra $(DEFINITIONS) -I $(PTABLE_SRC)
 VBCCFLAGS = +aos68k -O2 -c99 -I$(NDK)/Include_H
 
 # CPU tier flags
