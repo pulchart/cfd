@@ -162,7 +162,8 @@ _DebugNewline:
 ;--- _DebugHexDigit: convert 4-bit value in d0.b to ASCII hex digit ---
 ; d0.b = 4-bit value (0-15) to convert
 ; a6 = ExecBase (must be set up)
-; Outputs character via RawPutChar, preserves d0-d1/a0-a1/a6
+; Outputs character via RawPutChar, d0.b = the ASCII digit on return,
+; preserves d1/a0-a1/a6
 _DebugHexDigit:
 	add.b	#'0',d0			;convert to '0'-'9' or ':'-'?'
 	cmp.b	#'9'+1,d0

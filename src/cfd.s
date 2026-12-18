@@ -1001,7 +1001,7 @@ s_functable:
 ; d0 <- &Device
 ; a0 <- SegList
 ; a6 <- &ExecBase
-; d0 -> &Device or 0
+; d0 -> &Device
 
 s_initfunc:
 	move.l	a4,-(sp)
@@ -1286,8 +1286,8 @@ Unknown:
 	rts
 
 ;--- make new unit -----------------------------------------
-; d0 <- Unit #
-; d1 <- Flags
+; d0 <- Unit # (unused)
+; d1 <- Flags (unused)
 ; d0 -> &Unit or 0
 
 NewUnit:
@@ -3000,9 +3000,9 @@ _t_itest:
 	bne.w	_t_inodisk		;unknown response shape, reject
 
 	; Optional: Verify CompactFlash signature in IDENTIFY word 0
-	; Bits 15:12 = 0x848x indicates CompactFlash card
+	; Word 0 = $848x (low nibble ignored) indicates CompactFlash card
 	move.w	CFU_ConfigBlock(a3),d0	;word 0: General configuration
-	and.w	#$fff0,d0		;mask bits 15:12
+	and.w	#$fff0,d0		;keep bits 15:4
 	cmp.w	#$8480,d0		;CompactFlash signature?
 	beq.s	_t_icf_ok		;yes, CompactFlash card
 
@@ -4806,20 +4806,21 @@ ncl_end:
 ;   a3 = CFU pointer
 ;
 ; Output:
-;   d0 = bitfield of working modes (bits 0-3)
-;        bit 0: mode 0 (WORD - 16-bit word access)
-;        bit 1: mode 1 (BYTE data - 8-bit at adjacent addresses)
-;        bit 2: mode 2 (BYTE alt - 8-bit at separate I/O addresses)
-;        bit 3: mode 3 (BYTE alt2 - 8-bit via alternate register)
-;   CFU_RWFlags = bitfield of working modes
-;   CFU_WriteMode = selected write mode (0-3, lowest working mode)
+;   d0 = bitfield of working write/read mode pairs (bits 0-15),
+;        bit number = write mode * 4 + read mode
+;   CFU_RWFlags = the same bitfield
+;   CFU_WriteMode = 0 if WORD writes work with any read mode, else 1
 ;   CFU_ReadMode = cleared to 0
+;
+; Modes:
+;   0: WORD - 16-bit word access
+;   1: BYTE data - 8-bit at adjacent addresses
+;   2: BYTE alt - 8-bit at separate I/O addresses
+;   3: BYTE alt2 - 8-bit via alternate register
 ;
 ; Notes:
 ;   - Tests I/O modes 0-3 using pattern-based read/write tests
 ;   - Runs TestRun twice for reliability (AND results)
-;   - Selects the lowest working I/O mode (0 preferred)
-;   - If no modes work, defaults to mode 1
 ;   - Updates transfer mode configuration in CFU
 ;
 RWTest:
@@ -4857,7 +4858,8 @@ rwt_1:
 ;   a3 = CFU pointer
 ;
 ; Output:
-;   d0 = bitfield of working I/O modes (bits 0-3)
+;   d0 = bitfield of working write/read mode pairs (bits 0-15),
+;        bit number = write mode * 4 + read mode
 ;
 ; Notes:
 ;   - Tests all 16 combinations of write/read modes (4x4)
@@ -4973,7 +4975,7 @@ _r3:
 ;   - Selects master drive (DEVHEAD = $E0) before polling
 ;   - 30-second timeout (100 iterations x 300ms delay)
 ;   - Acknowledges status changes via PCMCIA config register
-;   - Frees interrupts when ready (bit 1 of register 14)
+;   - Enables interrupts when ready (nIEN, bit 1 of register 14, cleared)
 ;   - Used during card initialization to wait for drive ready
 ;
 BusyWait:
@@ -5007,7 +5009,7 @@ bw_loop:
 	CALLEXEC DoIO
 	bra.s	bw_loop
 bw_ok:
-	move.b	#8,14(a0)		;bit 1: free Interrupts
+	move.b	#8,14(a0)		;device control: nIEN (bit 1) clear, interrupts on
 bw_end:
 	move.l	d0,d2
 	bsr	_IDEStop
@@ -5068,7 +5070,7 @@ ClearWaitSignal:
 cws_end:
 	move.w	#-1,CFU_WatchTimer(a3)
 	move.l	CFU_ConfigAddr(a3),a0
-	move.b	#$0f,4(a0)		;a cknowledge new Status
+	move.b	#$0f,4(a0)		;acknowledge new Status
 	and.b	#~4,CFU_EventFlags(a3)
 	rts
 
@@ -5633,7 +5635,6 @@ INIT_SCSI_RW macro
 ;   d4 = sectors per transfer chunk
 ;   d5 = total sectors (for return value)
 ;   d6 = sectors per interrupt (IDE) / sector cap per chunk (ATAPI)
-;   d7 = MOVEM loop counter
 ;   a2 = buffer pointer
 ;
 ; Notes:
@@ -5646,7 +5647,7 @@ _ReadBlocks:
 	movem.l	d2-d7/a2/a5,-(sp)
 	move.l	a1,a2			;&buffer
 	move.l	d0,d2			;Block #
-	move.l	d1,d3			;total bytes
+	move.l	d1,d3			;sectors remaining
 	move.l	d1,d5
 	beq.w	_rb_ready		;nothing to do
 
@@ -6264,7 +6265,7 @@ wb_handler_tab:
 ; Input:
 ;   d0 = starting block number (LBA)
 ;   d1 = sector count to write
-;   a0 = source buffer pointer, or -1 for erase (zero-fill)
+;   a0 = source buffer pointer, or -1 to erase the sectors
 ;   a3 = CFU pointer
 ;
 ; Output:
@@ -6277,14 +6278,13 @@ wb_handler_tab:
 ;   d4 = sectors per transfer chunk
 ;   d5 = total sectors (for return value)
 ;   d6 = sectors per interrupt (IDE) / sector cap per chunk (ATAPI)
-;   d7 = MOVEM loop counter
 ;   a2 = buffer pointer
 ;
 ; Notes:
 ;   - Uses WRITE SECTORS ($31) for single-sector transfers
 ;   - Uses WRITE MULTIPLE ($C5) for multi-sector transfers
 ;   - Handles ATAPI via SCSI path (_wb_scsi)
-;   - Special case: a0=-1 writes zeros (erase)
+;   - Special case: a0=-1 erases with CFA ERASE SECTORS ($C0), IDE only
 ;   - Retries up to 5 times on error
 ;
 _WB2:
@@ -6293,7 +6293,7 @@ _WriteBlocks:
 	movem.l	d2-d7/a2/a5,-(sp)
 	move.l	a0,a2			;&buffer
 	move.l	d0,d2			;Block #
-	move.l	d1,d3			;total bytes
+	move.l	d1,d3			;sectors remaining
 	move.l	d1,d5
 	beq.w	_wb_ready		;nothing to do
 
@@ -6535,7 +6535,10 @@ _wb_serror:
 	endc
 
 ;--- set fast transfer mode --------------------------------
-;d0 -> Blocks/Interrupt
+; Sets CFU_MultiSize (blocks/interrupt, SET MULTIPLE MODE; 1 when the card
+; does not support it or the command fails) and
+; CFU_MultiSizeRW (256 with flag 16, else auto-detected; firmware value
+; with flag 32 or when the auto-detection fails)
 
 _InitMultipleMode:
 	bsr	_IDEStart

@@ -272,7 +272,7 @@ int CardPresent(void)
 }
 
 /*
- * Wait for IDE ready (not BSY, DRDY set)
+ * Wait for IDE ready (not BSY)
  * Returns status byte or -1 on timeout/card removed
  */
 int WaitReady(int timeout_ms)
@@ -1510,7 +1510,7 @@ static ULONG DecodeExtSpeed(UBYTE b)
     static const UWORD mant10[16] = {
         0, 10, 12, 13, 15, 20, 25, 30, 35, 40, 45, 50, 55, 60, 70, 80
     };
-    /* exponent unit in tenths of a nanosecond, capped at 1ms */
+    /* exponent unit in tenths of a nanosecond, 1ns to 10ms */
     static const ULONG unit10[8] = {
         10UL,          /* 1ns    */
         100UL,         /* 10ns   */
