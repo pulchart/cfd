@@ -796,37 +796,37 @@ TimerName:
 dbg_version:
 	dc.b	"[CFD] "
 	VERSION_STRING
-	dc.b	13,10,0
+	dc.b	LF,0
 dbg_card_insert:
-	dc.b	"[CFD] Card inserted",13,10,0
+	dc.b	"[CFD] Card inserted",LF,0
 dbg_card_remove:
-	dc.b	"[CFD] Card removed",13,10,0
+	dc.b	"[CFD] Card removed",LF,0
 dbg_id:
-	dc.b	"[CFD] Identifying card...",13,10,0
+	dc.b	"[CFD] Identifying card...",LF,0
 dbg_id_ok:
-	dc.b	"[CFD] Card identified OK",13,10,0
+	dc.b	"[CFD] Card identified OK",LF,0
 dbg_id_done_pre:
 	dc.b	" ... done (",0
 dbg_id_done_post:
-	dc.b	")",13,10,0
+	dc.b	")",LF,0
 dbg_id_ata:
 	dc.b	"ATA",0
 dbg_id_atapi:
 	dc.b	"ATAPI",0
 dbg_id_resend:
-	dc.b	"[CFD] ..IDENTIFY dropped, sending it again",13,10,0
+	dc.b	"[CFD] ..IDENTIFY dropped, sending it again",LF,0
 dbg_id_timeout:
 	dc.b	"timeout",0
 
 dbg_reset:
-	dc.b	"[CFD] Reset",13,10,0
+	dc.b	"[CFD] Reset",LF,0
 dbg_config:
-	dc.b	"[CFD] Configuring HBA",13,10,0
+	dc.b	"[CFD] Configuring HBA",LF,0
 dbg_voltage:
-	dc.b	"[CFD] Setting voltage",13,10,0
+	dc.b	"[CFD] Setting voltage",LF,0
 
 dbg_rwtest:
-	dc.b	"[CFD] RW test",13,10,0
+	dc.b	"[CFD] RW test",LF,0
 dbg_transfer:
 	dc.b	"[CFD] ..done, transfer mode: ",0
 dbg_word:
@@ -837,9 +837,9 @@ dbg_rwtest_nomode:
 	dc.b	" (no working mode)",0
 
 dbg_spinup:
-	dc.b	"[CFD] Spinup",13,10,0
+	dc.b	"[CFD] Spinup",LF,0
 dbg_multimode:
-	dc.b	"[CFD] Init multi mode",13,10,0
+	dc.b	"[CFD] Init multi mode",LF,0
 	ifd	GTIMING
 dbg_card_pio:
 	dc.b	"[CFD] ..Card PIO: ",0
@@ -848,24 +848,24 @@ dbg_gayle_speed:
 dbg_gayle_actual:
 	dc.b	"[CFD] ..actual:  ",0
 dbg_gayle_cardres:
-	dc.b	"[CFD] ..using CardResource",13,10,0
+	dc.b	"[CFD] ..using CardResource",LF,0
 dbg_gayle_direct:
-	dc.b	"[CFD] ..using direct Gayle access",13,10,0
+	dc.b	"[CFD] ..using direct Gayle access",LF,0
 	endc
 dbg_gayle_timing:
-	dc.b	"[CFD] Gayle timing: ",13,10,0
+	dc.b	"[CFD] Gayle timing: ",LF,0
 dbg_gayle_current:
 	dc.b	"[CFD] ..current: ",0
 dbg_ns:
-	dc.b	"ns",13,10,0
+	dc.b	"ns",LF,0
 dbg_notify:
-	dc.b	"[CFD] Notify clients",13,10,0
+	dc.b	"[CFD] Notify clients",LF,0
 dbg_notify_call:
 	dc.b	"[CFD] ..client IS_Code=0x",0
 dbg_notify_drop:
 	dc.b	"[CFD] ..drop stale client at 0x",0
 dbg_done:
-	dc.b	"[CFD] ..done",13,10,0
+	dc.b	"[CFD] ..done",LF,0
 dbg_ideerr:
 	dc.b	"[CFD] IDE err=",0
 
@@ -874,9 +874,9 @@ dbg_id_get:
 dbg_id_garbage:
 	dc.b	" ... FAILED (repeated pattern ",0
 dbg_id_garbage_end:
-	dc.b	")",13,10,0
+	dc.b	")",LF,0
 dbg_id_mismatch:
-	dc.b	" ... FAILED (data mismatch)",13,10,0
+	dc.b	" ... FAILED (data mismatch)",LF,0
 dbg_id_model:
 	dc.b	"  Model: ",0
 dbg_id_serial:
@@ -884,7 +884,7 @@ dbg_id_serial:
 dbg_id_firmware:
 	dc.b	"  FW: ",0
 dbg_id_raw:
-	dc.b	"[CFD] IDENTIFY (raw):",13,10,0
+	dc.b	"[CFD] IDENTIFY (raw):",LF,0
 dbg_id_maxmulti:
 	dc.b	"  Max Multi (W47): ",0
 dbg_id_caps:
@@ -901,10 +901,10 @@ dbg_id_udma:
 	dc.b	"  UDMA Modes (W88): ",0
 
 dbg_voltage5v:
-	dc.b	"[CFD] Voltage: 5V",13,10,0
+	dc.b	"[CFD] Voltage: 5V",LF,0
 
 dbg_cis_scan:
-	dc.b	"[CFD] CIS gate",13,10,0
+	dc.b	"[CFD] CIS gate",LF,0
 dbg_cis_funcid:
 	dc.b	"[CFD] ..FUNCID: 0x",0
 dbg_cis_device:
@@ -914,13 +914,13 @@ dbg_cis_device_speed:
 dbg_cis_device_size:
 	dc.b	"ns size=0x",0
 dbg_cis_gate_accept:
-	dc.b	"[CFD] ..RESULT: accept",13,10,0
+	dc.b	"[CFD] ..RESULT: accept",LF,0
 dbg_cis_gate_reject:
-	dc.b	"[CFD] ..RESULT: reject -> ReleaseCard",13,10,0
+	dc.b	"[CFD] ..RESULT: reject -> ReleaseCard",LF,0
 dbg_cis_retry:
-	dc.b	"[CFD] ..not valid yet, reading the CIS again",13,10,0
+	dc.b	"[CFD] ..not valid yet, reading the CIS again",LF,0
 dbg_cis_funcext_absent:
-	dc.b	"[CFD] ..FUNCEXT: absent",13,10,0
+	dc.b	"[CFD] ..FUNCEXT: absent",LF,0
 dbg_cis_funcext_link:
 	dc.b	"[CFD] ..FUNCEXT: link=0x",0
 dbg_cis_funcext_type:
@@ -930,12 +930,12 @@ dbg_cis_funcext_iface:
 dbg_cis_config:
 	dc.b	"[CFD] ..CONFIG: addr=0x",0
 dbg_cis_config_end:
-	dc.b	13,10,0
+	dc.b	LF,0
 dbg_cis_config_fallback:
-	dc.b	"[CFD] ..CONFIG: default (0x200)",13,10,0
+	dc.b	"[CFD] ..CONFIG: default (0x200)",LF,0
 
 dbg_id_failed_release:
-	dc.b	"[CFD] IDENTIFY failed -> ReleaseCard",13,10,0
+	dc.b	"[CFD] IDENTIFY failed -> ReleaseCard",LF,0
 dbg_idestatus:
 	dc.b	"[CFD] IDE status=",0
 dbg_multimax:
@@ -943,19 +943,19 @@ dbg_multimax:
 dbg_multiset:
 	dc.b	"[CFD] ..set multi: ",0
 dbg_multiok:
-	dc.b	", OK",13,10,0
+	dc.b	", OK",LF,0
 dbg_multifail:
-	dc.b	", FAILED",13,10,0
+	dc.b	", FAILED",LF,0
 dbg_multinosup:
-	dc.b	"[CFD] ..not supported",13,10,0
+	dc.b	"[CFD] ..not supported",LF,0
 dbg_multirw:
 	dc.b	"[CFD] ..done, multi RW: ",0
 dbg_multi_ovr_ok:
-	dc.b	"[CFD] ..override test: OK",13,10,0
+	dc.b	"[CFD] ..override test: OK",LF,0
 dbg_multi_ovr_fail:
-	dc.b	"[CFD] ..override test: failed",13,10,0
+	dc.b	"[CFD] ..override test: failed",LF,0
 dbg_multi_ovr_skip:
-	dc.b	"[CFD] ..override test: skipped",13,10,0
+	dc.b	"[CFD] ..override test: skipped",LF,0
 	endc
 	even
 
@@ -4510,29 +4510,29 @@ RdbLibName:
 
 	ifd	DEBUG
 dbg_ma_spawn:
-	dc.b	"[MA] automount agent ready (unit 0)",13,10,0
+	dc.b	"[MA] automount agent ready (unit 0)",LF,0
 dbg_ma_wake_in:
-	dc.b	"[MA] unit 0: card present, automounting",13,10,0
+	dc.b	"[MA] unit 0: card present, automounting",LF,0
 dbg_ma_wake_out:
-	dc.b	"[MA] unit 0: card removed",13,10,0
+	dc.b	"[MA] unit 0: card removed",LF,0
 dbg_ma_dos:
-	dc.b	"[MA] unit 0: DOS ready, starting worker",13,10,0
+	dc.b	"[MA] unit 0: DOS ready, starting worker",LF,0
 dbg_ma_run_fail:
-	dc.b	"[MA] unit 0: ERROR could not start mount worker",13,10,0
+	dc.b	"[MA] unit 0: ERROR could not start mount worker",LF,0
 dbg_mw_pt:
-	dc.b	"[MW] using ptable.library",13,10,0
+	dc.b	"[MW] using ptable.library",LF,0
 dbg_mw_pt_fail:
-	dc.b	"[MW] ERROR ptable.library unavailable",13,10,0
+	dc.b	"[MW] ERROR ptable.library unavailable",LF,0
 dbg_mw_scan_b:
-	dc.b	"[MW] scanning compactflash.device:0 for partitions",13,10,0
+	dc.b	"[MW] scanning compactflash.device:0 for partitions",LF,0
 dbg_mw_scan_a:
 	dc.b	"[MW] scan done, new partitions: ",0
 dbg_mw_mnt_b:
-	dc.b	"[MW] mounting new partitions",13,10,0
+	dc.b	"[MW] mounting new partitions",LF,0
 dbg_mw_mnt_a:
 	dc.b	"[MW] mounted volumes: ",0
 dbg_mw_umnt_b:
-	dc.b	"[MW] card removed",13,10,0
+	dc.b	"[MW] card removed",LF,0
 dbg_mw_umnt_a:
 	dc.b	"[MW] entries detached: ",0
 dbg_mw_umnt_wait:

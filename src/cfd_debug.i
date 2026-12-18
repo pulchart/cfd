@@ -154,11 +154,9 @@ _dh_loop:
 _dh_end:
 	rts
 
-;--- _DebugNewline: output CR+LF ---
+;--- _DebugNewline: output LF ---
 _DebugNewline:
-	moveq.l	#13,d0
-	bsr	_DebugChar
-	moveq.l	#10,d0
+	moveq.l	#LF,d0
 	bra.s	_DebugChar
 
 ;--- _DebugHexDigit: convert 4-bit value in d0.b to ASCII hex digit ---

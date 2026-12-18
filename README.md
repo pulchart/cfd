@@ -159,6 +159,8 @@ Use a adapter `DB-25 Female to DB-9 Male`, the adapter uses Straight-Through con
 
 Once the hardware is connected, monitor the serial port (e.g., `screen /dev/ttyUSB0 9600`, `minicom -b 9600 -o -D /dev/ttyUSB0`, `putty`) on remote computer to see online initialization process.
 
+Lines end with a line feed only, so turn on the terminal's own carriage return: `Implicit CR in every LF` in PuTTY, `Add carriage return` in minicom, `add-cr` in most others.
+
 Cold boot (ROM-resident `compactflash.automount` + `ptable.library`, RDB-partitioned card). The `[CFD] boot:` lines come from `compactflash.automount`, the `[PT]` lines from `ptable.library`:
 ```
 [CFD] boot: open ptable.library ...
